@@ -79,8 +79,7 @@ CSS = """
 .status { direction: rtl; text-align: right; display: flex; align-items: center; gap: 14px; margin-top: 4px;
   background: #EEF6F0; color: #1F2937; border-radius: 12px; padding: 14px 18px; font-family: 'Heebo', sans-serif;
   font-weight: 500; }
-.status i { flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%; border: 3px solid #C5DDCD;
-  border-top-color: #2F7D4A; animation: turn 1s linear infinite; }
+.status img { flex: 0 0 auto; width: 92px; height: 92px; animation: turn 6s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
 .stat { direction: rtl; text-align: right; font-size: 1.05rem; }
 .stButton button, .stDownloadButton button { border-radius: 10px; font-weight: 600; height: 46px; }
@@ -214,7 +213,8 @@ with settings.container(border=True):
               on_click=start, disabled=busy)
     status = st.empty()
     if busy:
-        status.markdown('<div class="status"><i></i><span>בונה את הראש, זה לוקח עד כדקה. לא צריך ללחוץ שוב.</span></div>',
+        shield = base64.b64encode(open(os.path.join(HERE, "shield.png"), "rb").read()).decode()
+        status.markdown('<div class="status"><img src="data:image/png;base64,' + shield + '"/><span>בונה את הראש, זה לוקח עד כדקה. לא צריך ללחוץ שוב.</span></div>',
                         unsafe_allow_html=True)
     elif st.session_state.get("msg"):
         ok, text = st.session_state.msg
