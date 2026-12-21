@@ -75,6 +75,13 @@ CSS = """
 .step span { color: #4B5563; font-size: 1rem; line-height: 1.6; }
 .row-gap { height: 18px; }
 .note { direction: rtl; text-align: right; color: #6B7280; font-size: .88rem; margin-top: 8px; }
+/* shown right under the button while the head is being built */
+.status { direction: rtl; text-align: right; display: flex; align-items: center; gap: 14px; margin-top: 4px;
+  background: #EEF6F0; color: #1F2937; border-radius: 12px; padding: 14px 18px; font-family: 'Heebo', sans-serif;
+  font-weight: 500; }
+.status i { flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%; border: 3px solid #C5DDCD;
+  border-top-color: #2F7D4A; animation: turn 1s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
 .stat { direction: rtl; text-align: right; font-size: 1.05rem; }
 .stButton button, .stDownloadButton button { border-radius: 10px; font-weight: 600; height: 46px; }
 [data-testid="stExpander"] { border-radius: 12px; }
@@ -170,6 +177,12 @@ def he(msg):
     return msg
 
 
+def start():
+    """the button: from here until the head is ready it stays locked, so a second click can't start over"""
+    st.session_state.busy = True
+    st.session_state.pop("msg", None)
+
+
 steps_col, settings = st.columns([1, 1], gap="large")  # steps on the left, model box on the right
 steps_col.markdown(STEPS_HTML, unsafe_allow_html=True)
 with settings.container(border=True):
@@ -196,15 +209,24 @@ with settings.container(border=True):
     with st.expander("גודל התאים"):
         cell = st.slider("תאים באזור הפנים (ס״מ)", 7, 20, 11,
                          help="גדול יותר = פחות קורות. משפיע על מסכות, גולגולות וחיות; בפנים אנושיות התאים קבועים")
-    go = st.button("יצירת ראש", type="primary", use_container_width=True)
+    busy = st.session_state.get("busy", False)
+    st.button("בונה את הראש…" if busy else "יצירת ראש", type="primary", use_container_width=True, key="go",
+              on_click=start, disabled=busy)
+    status = st.empty()
+    if busy:
+        status.markdown('<div class="status"><i></i><span>בונה את הראש, זה לוקח עד כדקה. לא צריך ללחוץ שוב.</span></div>',
+                        unsafe_allow_html=True)
+    elif st.session_state.get("msg"):
+        ok, text = st.session_state.msg
+        (status.success if ok else status.error)(text)
     st.markdown('<div class="note">לוקח עד כדקה. כדאי לעבור על התוצאה ב־<bdi>SketchUp</bdi>: קרניים, כתרים, '
                 'אוזניים גדולות ואביזרים עדיין דורשים עבודת יד.</div>', unsafe_allow_html=True)
 settings.markdown('<div class="credits">MF19 Product</div>',
                   unsafe_allow_html=True)
 
-if go:
+if busy:
     if up_file is None:
-        settings.error("קודם צריך להעלות מודל.")
+        st.session_state.msg = (False, "קודם צריך להעלות מודל. אם כבר בחרתם קובץ, חכו שההעלאה תסתיים ולחצו שוב.")
     else:
         base = re.sub(r"[^A-Za-z0-9_-]+", "_", os.path.splitext(up_file.name)[0])[:40] or "model"
         work = tempfile.mkdtemp(prefix="campdraft_")
@@ -215,22 +237,24 @@ if go:
         sett = Settings(kind=kind, cell=float(cell), side=1 if side == "right" else -1)
         t0 = time.time()
         try:
-            with st.spinner("בונה את הראש…"):
-                d, files = run(src, out, height, up, turn, shift, sett, cut != "no",
-                               float(cut_pct) if cut == "pick" else None)
+            d, files = run(src, out, height, up, turn, shift, sett, cut != "no",
+                           float(cut_pct) if cut == "pick" else None)
             read = lambda p: open(p, "rb").read()
             st.session_state.result = dict(
                 name=os.path.basename(files["zip"]), zip=read(files["zip"]), head=read(files["shell"]), base=read(files["base"]),
                 views=read(files["views"]), check=read(files["check"]), glb=read(files["glb"]),
                 stats=(len(d.exits), len(d.cells), len(d.tris), time.time() - t0),
                 notes=[he(n) for n in d.notes])
+            st.session_state.msg = (True, "הראש מוכן! גללו למטה כדי להוריד אותו.")
         except ValueError as e:
             st.session_state.pop("result", None)
-            settings.error(he(str(e)))
+            st.session_state.msg = (False, he(str(e)))
         except Exception:
             traceback.print_exc()
             st.session_state.pop("result", None)
-            settings.error("משהו השתבש עם המודל הזה. נסו סוג קובץ אחר, או שנו את 'איזה ציר למעלה' / 'סיבוב'.")
+            st.session_state.msg = (False, "משהו השתבש עם המודל הזה. נסו סוג קובץ אחר, או שנו את 'איזה ציר למעלה' / 'סיבוב'.")
+    st.session_state.busy = False
+    st.rerun()
 
 res = st.session_state.get("result")
 st.markdown('<div class="row-gap"></div>', unsafe_allow_html=True)
