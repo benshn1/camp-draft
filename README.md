@@ -4,22 +4,20 @@ Upload a reference model (USDZ, or GLB / OBJ / STL / PLY) and get:
 
 | File in the zip | What it is |
 |---|---|
-| `reference_model.3ds` | The model converted to 3DS, scaled to the head height you chose, face toward −y, middle plane at x = 0. Import into SketchUp with **Units = Centimeters**. |
-| `draft_shell.3ds` | First-draft shell (both halves), in the same place as the reference. |
-| `build_draft.rb` + `draft_payload.txt` | Builds the draft in SketchUp the camp way: half component + mirrored copy, hidden helper diagonals, and a "Profiles + exits" group. In the Ruby Console: `load 'C:/path/to/build_draft.rb'` |
-| `shell.json` | The half in the camp-sketchup-figures skill format, so Claude can keep working on it. |
+| `head.3ds` | **The result**: simplified, closed, colored head in real size. Import with **Units = Centimeters**. |
+| `IMPORT_THIS_model_and_draft.3ds` | The same head together with the see-through model. |
 | `views_and_exits.png` | Front, side, 3/4 and back views + the exits map. |
-| `reference_check.png` | Orientation check. |
+| `shell.json` | The half in the camp-sketchup-figures skill format. |
+| `build_draft.rb` + `draft_payload.txt` | Optional: builds it in SketchUp as a mirrored half component with profile and exit lines. |
 
-## How the draft is made (the presentation's steps, by rules)
-1. Cut the model with the middle plane (x = 0). Open ends, like an open neck, are closed with straight lines, and holes inside are filled.
-2. Simplify the profile, and snap its corners onto nearby grid lines.
-3. Add verticals and horizontals at least 6 cm apart. They're dense in the face zone. Behind it, verticals are sparse and every 2nd horizontal stops, giving big bricks at the back and small ones at the face.
-4. Merge thin sliver cells into a neighbour.
-5. Exits: from every inner node, straight out along x to the outermost surface of the model.
-6. Shell: each cell is split into triangles, with cell borders visible and diagonals hidden. It's mirrored to make the other half.
+## How it works
+1. `load_model.py`: reads the model with its colors, finds its middle, turns the face forward and cuts everything under the chin.
+2. `surface.py`: measures how far the surface is, and which color it has, in every direction of one half. The colors are grouped into a few flat zones.
+3. `human.py` (a human nose was found): the proven human half in `human_half.json` (straight columns, eyes, brow, nose wedge, lips, jaw, big skull cells) is bent until its proportions and colors match the model.
+4. `general.py` (masks, skulls, hoods, animals): even columns and rows around the head, small cells at the face and big ones behind. The nodes then slide along the surface until the flat cells fit it and follow its edges and colors.
+5. `shell.py`: shared straight lines, no short beams, flat closed bottom, one connected shell. `check()` counts open edges, loose parts and short lines.
 
-What it does **not** do: design the eyes, brows, nose or jaw, add horns or crests, make a second layer (helmet), or do the final "flow". That's hand work, or Claude with the skill.
+What it does **not** do: horns, crowns, thin parts that stick out, or whole bodies. Those are hand work, or Claude with the skill.
 
 ## Run it on your own computer
 Needs Python 3.10–3.12.

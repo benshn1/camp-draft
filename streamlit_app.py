@@ -78,6 +78,9 @@ CSS = """
 .stat { direction: rtl; text-align: right; font-size: 1.05rem; }
 .stButton button, .stDownloadButton button { border-radius: 10px; font-weight: 600; height: 46px; }
 [data-testid="stExpander"] { border-radius: 12px; }
+/* choices that are not selected: empty circles */
+[data-testid="stRadioOption"]:has(input:not(:checked)) > div > div:first-child {
+  background: #FFFFFF !important; border: 2px solid #9DB3A5 !important; }
 @media (max-width: 800px) { .hero h1 { font-size: 1.7rem; } .step { padding: 20px 22px; } }
 </style>
 """
@@ -91,15 +94,15 @@ st.markdown("""
 <div class="topline"><div class="byline">By Nadav Frige, Ben Shneiderman, Adam Vardi</div></div>
 <div class="hero">%s<div>
   <h1>בניה מחנאית</h1>
-  <p>מעלים מודל, ומקבלים טיוטה ראשונה של ראש לבניה מחנאית: פרופיל, יציאות ומעטפת – מוכנים ל־SketchUp.</p>
+  <p>מעלים מודל, ומקבלים ראש מפושט וצבוע לבניה מחנאית – קובץ אחד שמייבאים ל־SketchUp.</p>
 </div></div>
 """ % logo_html, unsafe_allow_html=True)
 
 STEPS_HTML = """
 <div class="steps">
-  <div class="step"><div class="num">1</div><div><b>המרה</b><span>המודל מומר ל־‎.3ds‎, בגובה שבחרתם, כשהפנים קדימה.</span></div></div>
-  <div class="step"><div class="num">2</div><div><b>טיוטה</b><span>לפי שיטת המצגת: פרופיל אמצעי, אנכיים ואופקיים (לפחות 6 ס״מ ביניהם), יציאות אל פני המודל, ומעטפת עם אלכסונים מוסתרים.</span></div></div>
-  <div class="step"><div class="num">3</div><div><b>ל־SketchUp</b><span>קבצים לבנייה ב־SketchUp עם קווי הפרופיל והיציאות, ותמונה של 4 מבטים ומפת היציאות.</span></div></div>
+  <div class="step"><div class="num">1</div><div><b>הכנה</b><span>המודל מסתובב כשהפנים קדימה, הגוף נחתך מתחת לסנטר, והראש מקבל את הגובה שבחרתם.</span></div></div>
+  <div class="step"><div class="num">2</div><div><b>פישוט</b><span>לפי שיטת המצגת: שורות ועמודות ישרות, תאים קטנים בפנים וגדולים בגולגולת, לפי הצורה והצבעים של המודל. פנים אנושיות מקבלות עיניים, גבות, אף, שפתיים ולסת.</span></div></div>
+  <div class="step"><div class="num">3</div><div><b>ל־SketchUp</b><span>מורידים קובץ ‎.3ds‎ אחד: ראש סגור, צבוע ובגודל אמיתי. בנוסף יש תמונה של 4 מבטים ומפת היציאות.</span></div></div>
 </div>
 """
 
@@ -146,18 +149,13 @@ def gallery_html():
 st.markdown(GALLERY_CSS + gallery_html(), unsafe_allow_html=True)
 
 HE_MSG = [
-    (r"The middle cut was open \(open neck or gaps\); (\d+) gap\(s\) were closed with straight lines, the longest (\d+) cm\.",
-     r"החתך האמצעי היה פתוח (צוואר פתוח או חורים): נסגרו \1 פערים בקווים ישרים, הארוך ביותר \2 ס״מ."),
-    (r"The middle cut has (\d+) separate pieces – only the biggest one is used\.",
-     r"בחתך האמצעי יש \1 חלקים נפרדים – נעשה שימוש רק בגדול ביותר."),
-    (r"(\d+) exits found no surface; they were filled from their neighbours\.",
-     r"\1 יציאות לא פגשו את פני המודל, והאורך שלהן הושלם מהשכנות."),
-    (r"The middle plane x=0 does not cut the model.*",
-     "המישור האמצעי לא חותך את המודל. נסו לשנות את 'כיוון' או להזיז את המישור האמצעי."),
-    (r"No exit reached the model surface.*",
-     "אף יציאה לא הגיעה לפני המודל. בדקו את הכיוון ואת הצד שנבחר."),
-    (r"Parts of the model do not cross the middle plane.*",
-     "חלקים מהמודל לא חוצים את המישור האמצעי (למשל לסת נפרדת), לכן הפרופיל הוא קו המתאר של כל המודל מהצד."),
+    (r"The face looked sideways.*", "הפנים במודל הסתכלו הצידה, אז המודל סובב ברבע סיבוב. אם זה לא נכון – בחרו סיבוב ב'כיוון וחיתוך'."),
+    (r"Everything under the chin.*", "כל מה שמתחת לסנטר (צוואר, כתפיים, גוף) נחתך, ונבנה רק הראש. אפשר לשנות ב'כיוון וחיתוך'."),
+    (r"This model is not one compact head.*",
+     "המודל הזה הוא לא ראש אחד סגור (רגליים, חלקים פתוחים או כמה דמויות), ולכן חלקים ממנו מפושטים מאוד. התוצאה הטובה ביותר מתקבלת ממודל של ראש בלבד."),
+    (r"No clear nose was found.*", "לא נמצא במודל אף ברור, אז תווי הפנים הונחו בגבהים הרגילים."),
+    (r"That half of the model is empty\.", "החצי שנבחר ריק. נסו את הצד השני."),
+    (r"The file has no surfaces\.", "לא נמצאו משטחים בקובץ."),
     (r"No meshes found in the USD file\.","לא נמצאו משטחים בקובץ ה־USD."),
     (r"Could not open the USD file\.", "לא הצלחתי לפתוח את קובץ ה־USD."),
     (r"Could not make a closed profile from the middle cut\.", "לא הצלחתי לבנות פרופיל סגור מהחתך האמצעי."),
@@ -179,25 +177,28 @@ with settings.container(border=True):
     up_file = st.file_uploader("קובץ מודל (‎.usdz‎, ‎.glb‎, ‎.obj‎, ‎.stl‎)", type=EXTS)
     height = st.number_input("גובה הראש (ס״מ)", 50.0, 2000.0, 223.0, 1.0,
                              help="ראש הוויקינג של תורן 2026 הוא 223 ס״מ")
-    with st.expander("כיוון"):
+    kind = st.radio("סוג הראש", ["auto", "human", "other"], horizontal=True,
+                    format_func={"auto": "אוטומטי", "human": "פנים אנושיות", "other": "מסכה / גולגולת / חיה"}.get,
+                    help="פנים אנושיות: מתחילים מראש מוכח עם עיניים, גבות, אף ושפתיים, ומתאימים אותו למודל. "
+                         "אחר: בונים שורות ועמודות סביב המודל עצמו")
+    with st.expander("כיוון וחיתוך"):
+        turn = st.radio("סיבוב (מעלות)", ["auto", 0, 90, 180, 270], horizontal=True,
+                        format_func=lambda v: "אוטומטי" if v == "auto" else str(v), help="אם הפנים לא מסתכלות קדימה")
         up = st.radio("איזה ציר למעלה", ["auto", "Y", "Z"], horizontal=True,
                       format_func=lambda v: "אוטומטי" if v == "auto" else v,
                       help="אוטומטי = כמו שכתוב בקובץ")
-        turn = st.radio("סיבוב (מעלות)", [0, 90, 180, 270], horizontal=True,
-                        help="אם הפנים לא מסתכלות קדימה")
-        shift = st.slider("הזזת המישור האמצעי (ס״מ)", -30.0, 30.0, 0.0, 0.5)
-        side = st.radio("מאיזה צד לקחת יציאות", ["right", "left"], horizontal=True,
+        cut = st.radio("חיתוך הגוף", ["auto", "no", "pick"], horizontal=True,
+                       format_func={"auto": "אוטומטי, מתחת לסנטר", "no": "בלי חיתוך", "pick": "בגובה שאבחר"}.get)
+        cut_pct = st.slider("גובה החיתוך (% מגובה המודל)", 1, 95, 50, disabled=cut != "pick")
+        side = st.radio("איזה חצי משוכפל", ["right", "left"], horizontal=True,
                         format_func=lambda v: "ימין (‎+x‎)" if v == "right" else "שמאל (‎-x‎)")
-    with st.expander("רשת"):
-        face_zone = st.slider("אזור הפנים (% מהעומק)", 10, 60, 30)
-        face_step = st.slider("מרווח אנכיים באזור הפנים (ס״מ)", 6, 30, 10)
-        back_step = st.slider("מרווח אנכיים מאחורי הפנים (ס״מ)", 10, 60, 25)
-        row_step = st.slider("מרווח אופקיים (ס״מ)", 6, 40, 14,
-                             help="כל אופקי שני נעצר בסוף אזור הפנים – לבנים גדולות מאחור")
-        simplify = st.slider("פישוט הפרופיל (ס״מ)", 0.5, 15.0, 3.0, 0.5)
-    go = st.button("יצירת טיוטה", type="primary", use_container_width=True)
-    st.markdown('<div class="note">זו נקודת התחלה שנבנתה לפי כללים. עיניים, גבות, אף, לסת, קרניים '
-                'וה"זרימה" הסופית עדיין דורשים עבודת יד.</div>', unsafe_allow_html=True)
+        shift = st.slider("הזזת המישור האמצעי (ס״מ)", -30.0, 30.0, 0.0, 0.5)
+    with st.expander("גודל התאים"):
+        cell = st.slider("תאים באזור הפנים (ס״מ)", 7, 20, 11,
+                         help="גדול יותר = פחות קורות. משפיע על מסכות, גולגולות וחיות; בפנים אנושיות התאים קבועים")
+    go = st.button("יצירת ראש", type="primary", use_container_width=True)
+    st.markdown('<div class="note">לוקח עד כדקה. כדאי לעבור על התוצאה ב־<bdi>SketchUp</bdi>: קרניים, כתרים, '
+                'אוזניים גדולות ואביזרים עדיין דורשים עבודת יד.</div>', unsafe_allow_html=True)
 settings.markdown('<div class="credits">MF19 Product</div>',
                   unsafe_allow_html=True)
 
@@ -211,12 +212,12 @@ if go:
         with open(src, "wb") as fh:
             fh.write(up_file.getbuffer())
         out = os.path.join(work, "%s_camp_draft" % base)
-        sett = Settings(face_zone=face_zone / 100.0, face_step=face_step, back_step=back_step,
-                        row_step=row_step, simplify=simplify, side=1 if side == "right" else -1)
+        sett = Settings(kind=kind, cell=float(cell), side=1 if side == "right" else -1)
         t0 = time.time()
         try:
-            with st.spinner("מכין את הטיוטה…"):
-                d, files = run(src, out, height, up, int(turn), shift, sett)
+            with st.spinner("בונה את הראש…"):
+                d, files = run(src, out, height, up, turn, shift, sett, cut != "no",
+                               float(cut_pct) if cut == "pick" else None)
             read = lambda p: open(p, "rb").read()
             st.session_state.result = dict(
                 name=os.path.basename(files["zip"]), zip=read(files["zip"]), head=read(files["shell"]),
@@ -249,7 +250,7 @@ with results.container(border=True):
                                mime="application/octet-stream", type="primary", use_container_width=True)
             st.markdown('<div class="note">ב־<bdi>SketchUp</bdi> בוחרים <bdi dir="ltr">File &gt; Import</bdi>, '
                         'בוחרים את הקובץ, לוחצים <bdi>Options</bdi> ומגדירים '
-                        '<bdi dir="ltr">Units = Centimeters</bdi>. מקבלים רק את הראש המפושט, בגודל האמיתי.</div>',
+                        '<bdi dir="ltr">Units = Centimeters</bdi>. מקבלים רק את הראש המפושט, צבוע ובגודל האמיתי.</div>',
                         unsafe_allow_html=True)
         st.download_button("⬇ הורדת כל הקבצים (‎.zip‎)", res["zip"], file_name=res["name"],
                            mime="application/zip", use_container_width=True)
@@ -274,7 +275,7 @@ with results.container(border=True):
 padding:60px 30px;color:#6B7280;background:#FAFDFA">
 <div style="font-size:2.4rem">⛺</div>
 <div style="font-size:1.2rem;font-weight:700;color:#374151;margin:8px 0 4px">התוצאות יופיעו כאן</div>
-העלו מודל בצד ימין ולחצו <b>יצירת טיוטה</b>.
+העלו מודל בצד ימין ולחצו <b>יצירת ראש</b>.
 </div>""", unsafe_allow_html=True)
 
 st.markdown('<div class="tagline">אין מקום אחר</div>', unsafe_allow_html=True)
