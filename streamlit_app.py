@@ -17,11 +17,11 @@ EXTS = ["usdz", "usd", "usda", "usdc", "glb", "gltf", "obj", "stl", "ply"]
 LOGO = next((os.path.join(HERE, n) for n in ("logo.png", "logo.jpg", "logo.jpeg", "logo.svg", "logo.webp")
              if os.path.exists(os.path.join(HERE, n))), None)
 
-st.set_page_config(page_title="Camp Draft – בניה מחנאית", page_icon=LOGO or "⛺", layout="wide")
+st.set_page_config(page_title="בניה מחנאית", page_icon=LOGO or "⛺", layout="wide")
 
 CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&family=Bona+Nova:wght@700&display=swap');
 .stApp p, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp li, .stApp input,
 .stApp small, .hero, .steps, .note { font-family: 'Heebo', sans-serif !important; }
 .block-container { padding-top: 2.2rem; max-width: 1250px; }
@@ -53,6 +53,11 @@ CSS = """
 [data-testid="stFileChip"], [data-testid="stFileUploaderFile"] {
   background: #FFFFFF !important; border: 1px solid #D3DED7; border-radius: 10px; }
 [data-testid="stFileChip"] *, [data-testid="stFileUploaderFile"] * { color: #1F2937 !important; }
+.tagline { direction: rtl; text-align: right; color: #FFFFFF; font-family: 'Bona Nova', serif !important;
+  font-weight: 700; font-size: 1.9rem; line-height: 1.2; margin: 0 4px 14px; letter-spacing: .5px;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, .25); }
+.credits { direction: ltr; text-align: right; color: rgba(255, 255, 255, .72); font-size: .8rem;
+  line-height: 1.55; margin: 12px 6px 0; font-family: 'Heebo', sans-serif; }
 .hero { direction: rtl; text-align: right; display: flex; align-items: center; gap: 22px;
   padding: 26px 30px; margin-bottom: 22px; }
 .hero img { width: 96px; height: 96px; object-fit: cover; border-radius: 16px; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
@@ -76,8 +81,9 @@ if LOGO:
     mime = "image/svg+xml" if LOGO.endswith(".svg") else "image/" + LOGO.rsplit(".", 1)[1].replace("jpg", "jpeg")
     logo_html = '<img src="data:%s;base64,%s"/>' % (mime, base64.b64encode(open(LOGO, "rb").read()).decode())
 st.markdown("""
+<div class="tagline">אין מקום אחר</div>
 <div class="hero">%s<div>
-  <h1>Camp Draft – בניה מחנאית</h1>
+  <h1>בניה מחנאית</h1>
   <p>מעלים מודל, ומקבלים טיוטה ראשונה של ראש לבניה מחנאית: פרופיל, יציאות ומעטפת – מוכנים ל־SketchUp.</p>
 </div></div>
 <div class="steps">
@@ -137,6 +143,8 @@ with settings.container(border=True):
     go = st.button("יצירת טיוטה", type="primary", use_container_width=True)
     st.markdown('<div class="note">זו נקודת התחלה שנבנתה לפי כללים. עיניים, גבות, אף, לסת, קרניים '
                 'וה"זרימה" הסופית עדיין דורשים עבודת יד.</div>', unsafe_allow_html=True)
+settings.markdown('<div class="credits">By Nadav Frige, Ben Shneiderman, Adam Vardi<br>MF19 Product</div>',
+                  unsafe_allow_html=True)
 
 if go:
     if up_file is None:
