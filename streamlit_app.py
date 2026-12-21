@@ -1,4 +1,4 @@
-"""Camp Draft – web page (Streamlit). Run locally with `streamlit run streamlit_app.py`,
+"""Camp Draft – web page (Streamlit, Hebrew). Run locally with `streamlit run streamlit_app.py`,
 or host free on Streamlit Community Cloud (see README.md)."""
 import base64
 import os
@@ -12,43 +12,113 @@ import streamlit.components.v1 as components
 
 from camp_draft import Settings, run
 
+HERE = os.path.dirname(os.path.abspath(__file__))
 EXTS = ["usdz", "usd", "usda", "usdc", "glb", "gltf", "obj", "stl", "ply"]
+LOGO = next((os.path.join(HERE, n) for n in ("logo.png", "logo.jpg", "logo.jpeg", "logo.svg", "logo.webp")
+             if os.path.exists(os.path.join(HERE, n))), None)
 
-st.set_page_config(page_title="Camp Draft", page_icon="⛺", layout="wide")
-st.title("Camp Draft – בניה מחנאית")
+st.set_page_config(page_title="Camp Draft – בניה מחנאית", page_icon=LOGO or "⛺", layout="wide")
+
+CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap');
+.stApp p, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp li, .stApp input,
+.stApp small, .hero, .steps, .note { font-family: 'Heebo', sans-serif !important; }
+.block-container { padding-top: 2.2rem; max-width: 1250px; }
+/* right-to-left text; widgets keep their own direction so sliders still work */
+.stMarkdown, .stAlert, [data-testid="stWidgetLabel"], [data-testid="stExpander"] summary,
+[data-testid="stCaptionContainer"], .stRadio label, [data-testid="stFileUploaderDropzoneInstructions"] {
+  direction: rtl; text-align: right; }
+[data-testid="stImageCaption"] { direction: rtl; }
+.hero { direction: rtl; text-align: right; display: flex; align-items: center; gap: 22px;
+  padding: 26px 30px; border-radius: 18px; margin-bottom: 26px;
+  background: linear-gradient(135deg, #EAF6EA 0%, #F7FBF7 100%); border: 1px solid #D5EBD5; }
+.hero img { width: 96px; height: 96px; object-fit: cover; border-radius: 16px; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
+.hero h1 { font-size: 2.3rem; font-weight: 800; margin: 0; padding: 0; color: #111827; }
+.hero p { margin: 6px 0 0; color: #4B5563; font-size: 1.05rem; }
+.steps { direction: rtl; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 26px; }
+.step { background: #fff; border: 1px solid #E5E7EB; border-radius: 14px; padding: 16px 18px; text-align: right; }
+.step b { display: block; color: #1C8C1C; font-size: .85rem; margin-bottom: 4px; }
+.step span { color: #374151; font-size: .95rem; line-height: 1.45; }
+.note { direction: rtl; text-align: right; color: #6B7280; font-size: .88rem; margin-top: 8px; }
+.stat { direction: rtl; text-align: right; font-size: 1.05rem; }
+.stButton button, .stDownloadButton button { border-radius: 10px; font-weight: 600; height: 46px; }
+[data-testid="stExpander"] { border-radius: 12px; }
+@media (max-width: 800px) { .steps { grid-template-columns: 1fr; } .hero h1 { font-size: 1.7rem; } }
+</style>
+"""
+st.markdown(CSS, unsafe_allow_html=True)
+
+logo_html = ""
+if LOGO:
+    mime = "image/svg+xml" if LOGO.endswith(".svg") else "image/" + LOGO.rsplit(".", 1)[1].replace("jpg", "jpeg")
+    logo_html = '<img src="data:%s;base64,%s"/>' % (mime, base64.b64encode(open(LOGO, "rb").read()).decode())
 st.markdown("""
-Upload a reference model (**.usdz**, also .glb / .obj / .stl). You get:
-- the model converted to **.3ds**, scaled to the head height you choose, with the face toward the front
-- a **first-draft shell** made with the presentation's method: middle profile → verticals and horizontals (≥ 6 cm apart) → exits to the model surface → shell of cells with hidden diagonals
-- files to build the draft in **SketchUp** with the profile and exit lines, plus a picture of the 4 views and the exits map
+<div class="hero">%s<div>
+  <h1>Camp Draft – בניה מחנאית</h1>
+  <p>מעלים מודל, ומקבלים טיוטה ראשונה של ראש לבניה מחנאית: פרופיל, יציאות ומעטפת – מוכנים ל־SketchUp.</p>
+</div></div>
+<div class="steps">
+  <div class="step"><b>1 · המרה</b><span>המודל מומר ל־‎.3ds‎, בגובה שבחרתם, כשהפנים קדימה.</span></div>
+  <div class="step"><b>2 · טיוטה</b><span>לפי שיטת המצגת: פרופיל אמצעי, אנכיים ואופקיים (לפחות 6 ס״מ ביניהם), יציאות אל פני המודל, ומעטפת עם אלכסונים מוסתרים.</span></div>
+  <div class="step"><b>3 · ל־SketchUp</b><span>קבצים לבנייה ב־SketchUp עם קווי הפרופיל והיציאות, ותמונה של 4 מבטים ומפת היציאות.</span></div>
+</div>
+""" % logo_html, unsafe_allow_html=True)
 
-This is a starting point made by rules. Eyes, brows, nose, jaw, horns and the final flow still need hand work.
-""")
+HE_MSG = [
+    (r"The middle cut was open \(open neck or gaps\); (\d+) gap\(s\) were closed with straight lines, the longest (\d+) cm\.",
+     r"החתך האמצעי היה פתוח (צוואר פתוח או חורים): נסגרו \1 פערים בקווים ישרים, הארוך ביותר \2 ס״מ."),
+    (r"The middle cut has (\d+) separate pieces – only the biggest one is used\.",
+     r"בחתך האמצעי יש \1 חלקים נפרדים – נעשה שימוש רק בגדול ביותר."),
+    (r"(\d+) exits found no surface; they were filled from their neighbours\.",
+     r"\1 יציאות לא פגשו את פני המודל, והאורך שלהן הושלם מהשכנות."),
+    (r"The middle plane x=0 does not cut the model.*",
+     "המישור האמצעי לא חותך את המודל. נסו לשנות את 'כיוון' או להזיז את המישור האמצעי."),
+    (r"No exit reached the model surface.*",
+     "אף יציאה לא הגיעה לפני המודל. בדקו את הכיוון ואת הצד שנבחר."),
+    (r"No meshes found in the USD file\.", "לא נמצאו משטחים בקובץ ה־USD."),
+    (r"Could not open the USD file\.", "לא הצלחתי לפתוח את קובץ ה־USD."),
+    (r"Could not make a closed profile from the middle cut\.", "לא הצלחתי לבנות פרופיל סגור מהחתך האמצעי."),
+    (r"The model has no height\.", "למודל אין גובה – בדקו את ציר ה'למעלה'."),
+]
 
-left, right = st.columns([1, 2], gap="large")
-with left:
-    up_file = st.file_uploader("Reference model", type=EXTS)
-    height = st.number_input("Head height (cm)", 50.0, 2000.0, 223.0, 1.0,
-                             help="The Viking head is 223 cm")
-    with st.expander("Orientation"):
-        up = st.radio("Up axis", ["auto", "Y", "Z"], horizontal=True,
-                      help="auto = as written in the file")
-        turn = st.radio("Turn (degrees)", [0, 90, 180, 270], horizontal=True,
-                        help="if the face does not point to the front")
-        shift = st.slider("Move middle plane (cm)", -30.0, 30.0, 0.0, 0.5)
-        side = st.radio("Half to take exits from", ["Right (+x)", "Left (-x)"], horizontal=True)
-    with st.expander("Grid"):
-        face_zone = st.slider("Face zone (% of depth)", 10, 60, 30)
-        face_step = st.slider("Verticals in the face zone (cm)", 6, 30, 10)
-        back_step = st.slider("Verticals behind the face (cm)", 10, 60, 25)
-        row_step = st.slider("Horizontals (cm)", 6, 40, 14,
-                             help="every 2nd one stops at the face zone")
-        simplify = st.slider("Profile simplification (cm)", 0.5, 15.0, 3.0, 0.5)
-    go = st.button("Make draft", type="primary", use_container_width=True)
+
+def he(msg):
+    for pat, rep in HE_MSG:
+        if re.fullmatch(pat, msg):
+            return re.sub(pat, rep, msg)
+    return msg
+
+
+results, settings = st.columns([2, 1], gap="large")  # settings on the right (RTL)
+with settings:
+    st.markdown("#### המודל שלכם")
+    up_file = st.file_uploader("קובץ מודל (‎.usdz‎, ‎.glb‎, ‎.obj‎, ‎.stl‎)", type=EXTS)
+    height = st.number_input("גובה הראש (ס״מ)", 50.0, 2000.0, 223.0, 1.0,
+                             help="ראש הוויקינג של תורן 2026 הוא 223 ס״מ")
+    with st.expander("כיוון"):
+        up = st.radio("איזה ציר למעלה", ["auto", "Y", "Z"], horizontal=True,
+                      format_func=lambda v: "אוטומטי" if v == "auto" else v,
+                      help="אוטומטי = כמו שכתוב בקובץ")
+        turn = st.radio("סיבוב (מעלות)", [0, 90, 180, 270], horizontal=True,
+                        help="אם הפנים לא מסתכלות קדימה")
+        shift = st.slider("הזזת המישור האמצעי (ס״מ)", -30.0, 30.0, 0.0, 0.5)
+        side = st.radio("מאיזה צד לקחת יציאות", ["right", "left"], horizontal=True,
+                        format_func=lambda v: "ימין (‎+x‎)" if v == "right" else "שמאל (‎-x‎)")
+    with st.expander("רשת"):
+        face_zone = st.slider("אזור הפנים (% מהעומק)", 10, 60, 30)
+        face_step = st.slider("מרווח אנכיים באזור הפנים (ס״מ)", 6, 30, 10)
+        back_step = st.slider("מרווח אנכיים מאחורי הפנים (ס״מ)", 10, 60, 25)
+        row_step = st.slider("מרווח אופקיים (ס״מ)", 6, 40, 14,
+                             help="כל אופקי שני נעצר בסוף אזור הפנים – לבנים גדולות מאחור")
+        simplify = st.slider("פישוט הפרופיל (ס״מ)", 0.5, 15.0, 3.0, 0.5)
+    go = st.button("יצירת טיוטה", type="primary", use_container_width=True)
+    st.markdown('<div class="note">זו נקודת התחלה שנבנתה לפי כללים. עיניים, גבות, אף, לסת, קרניים '
+                'וה"זרימה" הסופית עדיין דורשים עבודת יד.</div>', unsafe_allow_html=True)
 
 if go:
     if up_file is None:
-        left.error("Upload a model first.")
+        settings.error("קודם צריך להעלות מודל.")
     else:
         base = re.sub(r"[^A-Za-z0-9_-]+", "_", os.path.splitext(up_file.name)[0])[:40] or "model"
         work = tempfile.mkdtemp(prefix="campdraft_")
@@ -57,47 +127,57 @@ if go:
             fh.write(up_file.getbuffer())
         out = os.path.join(work, "%s_camp_draft" % base)
         sett = Settings(face_zone=face_zone / 100.0, face_step=face_step, back_step=back_step,
-                        row_step=row_step, simplify=simplify,
-                        side=1 if side.startswith("Right") else -1)
+                        row_step=row_step, simplify=simplify, side=1 if side == "right" else -1)
         t0 = time.time()
         try:
-            with st.spinner("Making the draft…"):
+            with st.spinner("מכין את הטיוטה…"):
                 d, files = run(src, out, height, up, int(turn), shift, sett)
             read = lambda p: open(p, "rb").read()
             st.session_state.result = dict(
                 name=os.path.basename(files["zip"]), zip=read(files["zip"]),
                 views=read(files["views"]), check=read(files["check"]), glb=read(files["glb"]),
-                info="**%d exits, %d cells, %d triangles per half** (made in %.1f s)"
-                     % (len(d.exits), len(d.cells), len(d.tris), time.time() - t0),
-                notes=d.notes)
+                stats=(len(d.exits), len(d.cells), len(d.tris), time.time() - t0),
+                notes=[he(n) for n in d.notes])
         except ValueError as e:
             st.session_state.pop("result", None)
-            left.error(str(e))
+            settings.error(he(str(e)))
         except Exception:
             traceback.print_exc()
             st.session_state.pop("result", None)
-            left.error("Something went wrong with this model. Try another file type, "
-                       "a different 'Up axis' or 'Turn' setting.")
+            settings.error("משהו השתבש עם המודל הזה. נסו סוג קובץ אחר, או שנו את 'איזה ציר למעלה' / 'סיבוב'.")
 
 res = st.session_state.get("result")
-with right:
+with results:
     if res:
-        st.markdown(res["info"])
+        ex, ce, tr, sec = res["stats"]
+        m3, m2, m1 = st.columns(3)  # right to left: exits first
+        m1.metric("יציאות", ex)
+        m2.metric("תאים", ce)
+        m3.metric("משולשים בחצי", tr)
         for n in res["notes"]:
-            st.markdown("- " + n)
-        st.download_button("⬇ Download everything (.zip)", res["zip"], file_name=res["name"],
-                           mime="application/zip", type="primary")
-        st.image(res["views"], caption="4 views + exits map", use_container_width=True)
+            st.info(n)
+        st.download_button("⬇ הורדת כל הקבצים (‎.zip‎)", res["zip"], file_name=res["name"],
+                           mime="application/zip", type="primary", use_container_width=True)
+        st.image(res["views"], caption="4 מבטים (קדימה, צד, 3/4, אחורה) ומפת היציאות",
+                 use_container_width=True)
         c1, c2 = st.columns(2)
         with c1:
             b64 = base64.b64encode(res["glb"]).decode()
             components.html(
                 '<script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js"></script>'
                 '<model-viewer src="data:model/gltf-binary;base64,%s" camera-controls auto-rotate '
-                'shadow-intensity="1" exposure="1.1" style="width:100%%;height:380px;background:#fff">'
-                '</model-viewer><div style="font:12px sans-serif;color:#666">Draft shell – drag to turn</div>' % b64,
-                height=410)
+                'camera-orbit="-30deg 75deg auto" shadow-intensity="1" exposure="1.1" '
+                'style="width:100%%;height:360px;background:#F3F7F3;border-radius:14px"></model-viewer>'
+                '<div style="font:13px Heebo,sans-serif;color:#6B7280;direction:rtl;text-align:center;margin-top:6px">'
+                'המעטפת בתלת־ממד – גררו כדי לסובב</div>' % b64, height=395)
         with c2:
-            st.image(res["check"], caption="Orientation check", use_container_width=True)
+            st.image(res["check"], caption="בדיקת כיוון: הפנים מקדימה, המישור האמצעי באמצע",
+                     use_container_width=True)
     else:
-        st.info("Upload a model and press **Make draft**.")
+        st.markdown("""
+<div style="direction:rtl;text-align:right;border:2px dashed #CFE5CF;border-radius:18px;
+padding:60px 30px;color:#6B7280;background:#FAFDFA">
+<div style="font-size:2.4rem">⛺</div>
+<div style="font-size:1.2rem;font-weight:700;color:#374151;margin:8px 0 4px">התוצאות יופיעו כאן</div>
+העלו מודל בצד ימין ולחצו <b>יצירת טיוטה</b>.
+</div>""", unsafe_allow_html=True)
