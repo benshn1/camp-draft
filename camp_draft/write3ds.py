@@ -23,8 +23,11 @@ def _color(rgb):
 
 
 def _material(name, rgb):
-    body = (_chunk(0xA000, _cstr(name, 16)) + _chunk(0xA010, _color(rgb))
-            + _chunk(0xA020, _color(rgb)) + _chunk(0xA030, _color((40, 40, 40))))
+    """rgb = (r, g, b) or (r, g, b, transparency %)"""
+    body = (_chunk(0xA000, _cstr(name, 16)) + _chunk(0xA010, _color(rgb[:3]))
+            + _chunk(0xA020, _color(rgb[:3])) + _chunk(0xA030, _color((40, 40, 40))))
+    if len(rgb) > 3:
+        body += _chunk(0xA050, _chunk(0x0030, struct.pack("<H", int(rgb[3]))))
     return _chunk(0xAFFF, body)
 
 

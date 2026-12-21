@@ -39,6 +39,17 @@ def full_shell(d):
 
 # ---------------------------------------------------------------- files
 def write_shell_3ds(path, d):
+    write_3ds(path, _shell_objects(d), {"Shell": SHELL_RGB})
+
+
+def write_combined_3ds(path, V, F, d):
+    """ONE file to import: the model (see-through, no edge lines) + the draft shell."""
+    Vr, Fr = lighten(V, F)
+    objs = [dict(name="MODEL", V=Vr, F=Fr, flags=np.zeros(len(Fr), int), mat="Model")] + _shell_objects(d)
+    write_3ds(path, objs, {"Model": tuple(REF_RGB[:3]) + (60,), "Shell": SHELL_RGB})
+
+
+def _shell_objects(d):
     T = np.array([t[:3] for t in d.tris])
     fl = []
     for a, b, c, v in d.tris:  # payload bits: ab=1, bc=2, ca=4 -> 3ds bits
@@ -48,7 +59,7 @@ def write_shell_3ds(path, d):
             dict(name="SHELL_L", V=d.pts * [-1, 1, 1], F=T[:, [0, 2, 1]],
                  flags=np.array([(f & VIS_BC) | (VIS_AB if f & VIS_CA else 0) | (VIS_CA if f & VIS_AB else 0) for f in fl]),
                  mat="Shell")]
-    write_3ds(path, objs, {"Shell": SHELL_RGB})
+    return objs
 
 
 def write_payload(path, d):
@@ -160,9 +171,16 @@ def reference_check(path, V, F):
     plt.close(fig)
 
 
+COMBINED = "IMPORT_THIS_model_and_draft.3ds"
+
 HOWTO = """Camp Draft - what is in this folder
 ===================================
-ONE STEP: unzip this folder, open Window > Ruby Console in SketchUp and type
+EASIEST: in SketchUp choose File > Import, pick IMPORT_THIS_model_and_draft.3ds,
+click Options, set Units to Centimeters, and import. You get the model (grey,
+see-through) and the draft (orange) together, in the right place and size.
+
+CAMP-METHOD BUILD (adds the profile + exit lines and a mirrored half component):
+open Window > Ruby Console in SketchUp and type
   load 'C:/full/path/to/build_draft.rb'
 (use forward slashes). It builds BOTH the model (group "Reference model", on the
 layer "Camp reference", see-through) and the draft (group "Camp draft head").
@@ -232,6 +250,7 @@ def export_all(out_dir, V, F, d):
     write_3ds(p("reference_model.3ds"), [dict(name="REF", V=V, F=F, mat="Reference")],
               {"Reference": REF_RGB})
     write_shell_3ds(p("draft_shell.3ds"), d)
+    write_combined_3ds(p(COMBINED), V, F, d)
     write_payload(p("draft_payload.txt"), d)
     write_reference_mesh(p("reference_mesh.txt"), V, F)
     shutil.copy(os.path.join(HERE, "build_draft.rb"), p("build_draft.rb"))
@@ -246,5 +265,5 @@ def export_all(out_dir, V, F, d):
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for n in sorted(os.listdir(out_dir)):
             z.write(p(n), n)
-    return dict(zip=zpath, glb=os.path.abspath(glb), views=p("views_and_exits.png"),
+    return dict(zip=zpath, combined=p(COMBINED), glb=os.path.abspath(glb), views=p("views_and_exits.png"),
                 check=p("reference_check.png"))
