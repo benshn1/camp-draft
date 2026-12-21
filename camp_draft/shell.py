@@ -96,7 +96,8 @@ def side_silhouette(V, F):
     y-z plane). Used when parts of the model (a jaw, a body part off the middle) do not
     cross the middle plane and would be lost from the middle cut."""
     T = V[np.asarray(F)][:, :, 1:]                       # (n, 3, [y, z])
-    area = np.abs(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]))
+    a, b = T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]
+    area = np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0])  # 2D cross product (newer numpy refuses np.cross in 2D)
     T = T[area > 1e-6]
     rings = np.concatenate([T, T[:, :1]], axis=1)
     shape = shapely.union_all(shapely.polygons(rings)).buffer(1.0).buffer(-1.0)
