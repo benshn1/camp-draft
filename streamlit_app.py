@@ -219,7 +219,7 @@ if go:
                 d, files = run(src, out, height, up, int(turn), shift, sett)
             read = lambda p: open(p, "rb").read()
             st.session_state.result = dict(
-                name=os.path.basename(files["zip"]), zip=read(files["zip"]),
+                name=os.path.basename(files["zip"]), zip=read(files["zip"]), combined=read(files["combined"]),
                 views=read(files["views"]), check=read(files["check"]), glb=read(files["glb"]),
                 stats=(len(d.exits), len(d.cells), len(d.tris), time.time() - t0),
                 notes=[he(n) for n in d.notes])
@@ -243,8 +243,15 @@ with results.container(border=True):
         m3.metric("משולשים בחצי", tr)
         for n in res["notes"]:
             st.info(n)
+        if res.get("combined"):
+            st.download_button("⬇ קובץ ‎.3ds‎ אחד ל־SketchUp (המודל + הטיוטה)", res["combined"],
+                               file_name=res["name"].replace(".zip", ".3ds"), mime="application/octet-stream",
+                               type="primary", use_container_width=True)
+            st.markdown('<div class="note">ב־SketchUp: ‏File ‏&gt; Import, בוחרים את הקובץ, לוחצים Options '
+                        'ומגדירים Units = Centimeters. המודל יופיע באפור שקוף והטיוטה בכתום.</div>',
+                        unsafe_allow_html=True)
         st.download_button("⬇ הורדת כל הקבצים (‎.zip‎)", res["zip"], file_name=res["name"],
-                           mime="application/zip", type="primary", use_container_width=True)
+                           mime="application/zip", use_container_width=True)
         st.image(res["views"], caption="4 מבטים (קדימה, צד, 3/4, אחורה) ומפת היציאות",
                  use_container_width=True)
         c1, c2 = st.columns(2)
