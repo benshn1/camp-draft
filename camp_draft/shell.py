@@ -91,6 +91,25 @@ def profile_polygon(segs, notes):
     return Polygon(parts[0].exterior)
 
 
+def side_silhouette(V, F):
+    """Outline of the whole model seen from the side (all triangles projected on the
+    y-z plane). Used when parts of the model (a jaw, a body part off the middle) do not
+    cross the middle plane and would be lost from the middle cut."""
+    T = V[np.asarray(F)][:, :, 1:]                       # (n, 3, [y, z])
+    area = np.abs(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]))
+    T = T[area > 1e-6]
+    rings = np.concatenate([T, T[:, :1]], axis=1)
+    shape = shapely.union_all(shapely.polygons(rings)).buffer(1.0).buffer(-1.0)
+    parts = sorted(getattr(shape, "geoms", [shape]), key=lambda g: g.area, reverse=True)
+    return Polygon(parts[0].exterior)
+
+
+def covers_model(poly, V, frac=0.9):
+    y0, z0, y1, z1 = poly.bounds
+    span = V.max(0) - V.min(0)
+    return (y1 - y0) >= frac * span[1] and (z1 - z0) >= frac * span[2]
+
+
 def grid_positions(poly, st):
     y0, z0, y1, z1 = poly.bounds
     fs, bs, rs = max(st.face_step, MIN_GAP), max(st.back_step, MIN_GAP), max(st.row_step, MIN_GAP)
@@ -225,6 +244,14 @@ def build_draft(V, F, st: Settings = Settings()):
     notes = []
     segs = mid_section(V, F, st.side)
     raw = profile_polygon(segs, notes)
+    if not covers_model(raw, V):
+        # e.g. a skull whose jaw only touches the middle at the chin: the middle cut
+        # misses whole parts, so use the side outline of the whole model instead
+        sil = side_silhouette(V, F)
+        if sil.area > raw.area:
+            notes.append("Parts of the model do not cross the middle plane (for example a separate "
+                         "jaw), so the profile is the side outline of the whole model.")
+            raw = sil
     poly = raw.simplify(st.simplify, preserve_topology=True)
     ys, zs, face_y = grid_positions(poly, st)
     poly = snap_outline(poly, ys, zs, st.snap)
