@@ -265,5 +265,5 @@ def export_all(out_dir, V, F, d):
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for n in sorted(os.listdir(out_dir)):
             z.write(p(n), n)
-    return dict(zip=zpath, combined=p(COMBINED), glb=os.path.abspath(glb), views=p("views_and_exits.png"),
+    return dict(zip=zpath, combined=p(COMBINED), shell=p("draft_shell.3ds"), glb=os.path.abspath(glb), views=p("views_and_exits.png"),
                 check=p("reference_check.png"))
