@@ -111,25 +111,21 @@ GALLERY_CSS = """
   padding: 26px 0; }
 .gallery.left { left: 0; } .gallery.right { right: 0; }
 @media (min-width: 1560px) { .gallery { display: flex; } }
-.print { position: relative; pointer-events: auto; background: #EFE7D4; padding: 10px 10px 26px;
-  border-radius: 2px; width: min(calc((100vw - 1180px) / 2 - 70px), calc((100vh - 170px) / 3 * 1.45), 380px);
+.print { position: relative; pointer-events: auto; border-radius: 3px; overflow: hidden; width: min(calc((100vw - 1180px) / 2 - 70px), calc((100vh - 170px) / 3 * 1.45), 380px);
   box-shadow: 0 16px 34px rgba(0, 0, 0, .5), 0 2px 4px rgba(0, 0, 0, .3);
   transition: transform .35s ease, box-shadow .35s ease; }
 .print img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover;
   filter: sepia(.5) grayscale(.35) contrast(1.08) brightness(.93); transition: filter .5s ease; }
-.print::after { content: ""; position: absolute; inset: 10px 10px 26px; pointer-events: none;
+.print::after { content: ""; position: absolute; inset: 0; pointer-events: none;
   box-shadow: inset 0 0 38px rgba(40, 25, 5, .55); }
-.print::before { content: ""; position: absolute; top: -11px; left: 50%; width: 78px; height: 22px;
-  margin-left: -39px; background: rgba(235, 225, 195, .55); box-shadow: 0 1px 3px rgba(0, 0, 0, .2);
-  transform: rotate(-3deg); z-index: 1; }
-.print:hover { transform: rotate(0deg) scale(1.06) !important; box-shadow: 0 22px 44px rgba(0, 0, 0, .6); z-index: 2; }
+.print:hover { transform: scale(1.06) !important; box-shadow: 0 22px 44px rgba(0, 0, 0, .6); z-index: 2; }
 .print:hover img { filter: none; }
-.gallery.left .print:nth-child(1) { transform: rotate(-3deg) translateX(-14px); }
-.gallery.left .print:nth-child(2) { transform: rotate(2.2deg) translateX(22px); }
-.gallery.left .print:nth-child(3) { transform: rotate(-1.6deg) translateX(-6px); }
-.gallery.right .print:nth-child(1) { transform: rotate(2.6deg) translateX(14px); }
-.gallery.right .print:nth-child(2) { transform: rotate(-2.2deg) translateX(-22px); }
-.gallery.right .print:nth-child(3) { transform: rotate(1.6deg) translateX(8px); }
+.gallery.left .print:nth-child(1) { transform: translateX(-14px); }
+.gallery.left .print:nth-child(2) { transform: translateX(22px); }
+.gallery.left .print:nth-child(3) { transform: translateX(-6px); }
+.gallery.right .print:nth-child(1) { transform: translateX(14px); }
+.gallery.right .print:nth-child(2) { transform: translateX(-22px); }
+.gallery.right .print:nth-child(3) { transform: translateX(8px); }
 .block-container { position: relative; z-index: 1; }
 </style>
 """
