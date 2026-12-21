@@ -219,7 +219,7 @@ if go:
                 d, files = run(src, out, height, up, int(turn), shift, sett)
             read = lambda p: open(p, "rb").read()
             st.session_state.result = dict(
-                name=os.path.basename(files["zip"]), zip=read(files["zip"]), combined=read(files["combined"]),
+                name=os.path.basename(files["zip"]), zip=read(files["zip"]), head=read(files["shell"]),
                 views=read(files["views"]), check=read(files["check"]), glb=read(files["glb"]),
                 stats=(len(d.exits), len(d.cells), len(d.tris), time.time() - t0),
                 notes=[he(n) for n in d.notes])
@@ -243,13 +243,13 @@ with results.container(border=True):
         m3.metric("משולשים בחצי", tr)
         for n in res["notes"]:
             st.info(n)
-        if res.get("combined"):
-            st.download_button("⬇ הורדת קובץ אחד לייבוא – המודל והטיוטה יחד", res["combined"],
-                               file_name=res["name"].replace(".zip", ".3ds"), mime="application/octet-stream",
-                               type="primary", use_container_width=True)
+        if res.get("head"):
+            st.download_button("⬇ הורדת הראש המפושט – קובץ אחד לייבוא", res["head"],
+                               file_name=res["name"].replace("_camp_draft.zip", "_head.3ds"),
+                               mime="application/octet-stream", type="primary", use_container_width=True)
             st.markdown('<div class="note">ב־<bdi>SketchUp</bdi> בוחרים <bdi dir="ltr">File &gt; Import</bdi>, '
                         'בוחרים את הקובץ, לוחצים <bdi>Options</bdi> ומגדירים '
-                        '<bdi dir="ltr">Units = Centimeters</bdi>. המודל יופיע באפור שקוף והטיוטה בכתום.</div>',
+                        '<bdi dir="ltr">Units = Centimeters</bdi>. מקבלים רק את הראש המפושט, בגודל האמיתי.</div>',
                         unsafe_allow_html=True)
         st.download_button("⬇ הורדת כל הקבצים (‎.zip‎)", res["zip"], file_name=res["name"],
                            mime="application/zip", use_container_width=True)
