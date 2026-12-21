@@ -24,7 +24,7 @@ CSS = """
 @import url('https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&family=Bona+Nova:wght@700&display=swap');
 .stApp p, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp li, .stApp input,
 .stApp small, .hero, .steps, .note { font-family: 'Heebo', sans-serif !important; }
-.block-container { padding-top: 2.2rem; max-width: 1250px; }
+.block-container { padding-top: 2.8rem; padding-bottom: 4rem; max-width: 1180px; }
 /* right-to-left text; widgets keep their own direction so sliders still work */
 .stMarkdown, .stAlert, [data-testid="stWidgetLabel"], [data-testid="stExpander"] summary,
 [data-testid="stCaptionContainer"], .stRadio label, [data-testid="stFileUploaderDropzoneInstructions"] {
@@ -40,7 +40,7 @@ CSS = """
 [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"] > [data-testid="stVerticalBlock"],
 [data-testid="stVerticalBlockBorderWrapper"] {
   background: #FFFFFF; border: none !important; border-radius: 18px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, .22); padding: 22px 24px; }
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .22); padding: 30px 34px; }
 /* buttons and fields that would take the dark page color: keep them white */
 [data-testid="stBaseButton-secondary"], [data-testid="stFileUploader"] button {
   background: #FFFFFF !important; color: #1F2937 !important; border: 1px solid #D3DED7 !important; }
@@ -53,25 +53,28 @@ CSS = """
 [data-testid="stFileChip"], [data-testid="stFileUploaderFile"] {
   background: #FFFFFF !important; border: 1px solid #D3DED7; border-radius: 10px; }
 [data-testid="stFileChip"] *, [data-testid="stFileUploaderFile"] * { color: #1F2937 !important; }
-.tagline { direction: rtl; text-align: right; color: #FFFFFF; font-family: 'Bona Nova', serif !important;
-  font-weight: 700; font-size: 1.9rem; line-height: 1.2; margin: 0 4px 14px; letter-spacing: .5px;
+.tagline { direction: rtl; text-align: center; color: #FFFFFF; font-family: 'Bona Nova', serif !important;
+  font-weight: 700; font-size: 1.9rem; line-height: 1.2; margin: 0 0 22px; letter-spacing: .5px;
   text-shadow: 0 2px 10px rgba(0, 0, 0, .25); }
 .credits { direction: ltr; text-align: right; color: rgba(255, 255, 255, .72); font-size: .8rem;
   line-height: 1.55; margin: 12px 6px 0; font-family: 'Heebo', sans-serif; }
 .hero { direction: rtl; text-align: right; display: flex; align-items: center; gap: 22px;
-  padding: 26px 30px; margin-bottom: 22px; }
+  padding: 30px 36px; margin-bottom: 34px; }
 .hero img { width: 96px; height: 96px; object-fit: cover; border-radius: 16px; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
 .hero h1 { font-size: 2.3rem; font-weight: 800; margin: 0; padding: 0; color: #111827; }
 .hero p { margin: 6px 0 0; color: #4B5563; font-size: 1.05rem; }
-.steps { direction: rtl; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 26px; }
-.step { padding: 16px 18px; text-align: right; border-radius: 16px; }
-.step b { display: block; color: #2F7D4A; font-size: .85rem; margin-bottom: 4px; }
-.step span { color: #374151; font-size: .95rem; line-height: 1.45; }
+.steps { direction: rtl; display: flex; flex-direction: column; gap: 20px; }
+.step { display: flex; align-items: flex-start; gap: 18px; padding: 26px 30px; text-align: right; }
+.step .num { flex: 0 0 auto; width: 42px; height: 42px; border-radius: 50%; background: #2F7D4A;
+  color: #fff; font-weight: 800; font-size: 1.15rem; display: flex; align-items: center; justify-content: center; }
+.step b { display: block; color: #111827; font-size: 1.15rem; font-weight: 700; margin-bottom: 6px; }
+.step span { color: #4B5563; font-size: 1rem; line-height: 1.6; }
+.row-gap { height: 18px; }
 .note { direction: rtl; text-align: right; color: #6B7280; font-size: .88rem; margin-top: 8px; }
 .stat { direction: rtl; text-align: right; font-size: 1.05rem; }
 .stButton button, .stDownloadButton button { border-radius: 10px; font-weight: 600; height: 46px; }
 [data-testid="stExpander"] { border-radius: 12px; }
-@media (max-width: 800px) { .steps { grid-template-columns: 1fr; } .hero h1 { font-size: 1.7rem; } }
+@media (max-width: 800px) { .hero h1 { font-size: 1.7rem; } .step { padding: 20px 22px; } }
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
@@ -86,12 +89,15 @@ st.markdown("""
   <h1>בניה מחנאית</h1>
   <p>מעלים מודל, ומקבלים טיוטה ראשונה של ראש לבניה מחנאית: פרופיל, יציאות ומעטפת – מוכנים ל־SketchUp.</p>
 </div></div>
-<div class="steps">
-  <div class="step"><b>1 · המרה</b><span>המודל מומר ל־‎.3ds‎, בגובה שבחרתם, כשהפנים קדימה.</span></div>
-  <div class="step"><b>2 · טיוטה</b><span>לפי שיטת המצגת: פרופיל אמצעי, אנכיים ואופקיים (לפחות 6 ס״מ ביניהם), יציאות אל פני המודל, ומעטפת עם אלכסונים מוסתרים.</span></div>
-  <div class="step"><b>3 · ל־SketchUp</b><span>קבצים לבנייה ב־SketchUp עם קווי הפרופיל והיציאות, ותמונה של 4 מבטים ומפת היציאות.</span></div>
-</div>
 """ % logo_html, unsafe_allow_html=True)
+
+STEPS_HTML = """
+<div class="steps">
+  <div class="step"><div class="num">1</div><div><b>המרה</b><span>המודל מומר ל־‎.3ds‎, בגובה שבחרתם, כשהפנים קדימה.</span></div></div>
+  <div class="step"><div class="num">2</div><div><b>טיוטה</b><span>לפי שיטת המצגת: פרופיל אמצעי, אנכיים ואופקיים (לפחות 6 ס״מ ביניהם), יציאות אל פני המודל, ומעטפת עם אלכסונים מוסתרים.</span></div></div>
+  <div class="step"><div class="num">3</div><div><b>ל־SketchUp</b><span>קבצים לבנייה ב־SketchUp עם קווי הפרופיל והיציאות, ותמונה של 4 מבטים ומפת היציאות.</span></div></div>
+</div>
+"""
 
 HE_MSG = [
     (r"The middle cut was open \(open neck or gaps\); (\d+) gap\(s\) were closed with straight lines, the longest (\d+) cm\.",
@@ -118,7 +124,8 @@ def he(msg):
     return msg
 
 
-results, settings = st.columns([2, 1], gap="large")  # settings on the right (RTL)
+steps_col, settings = st.columns([1, 1], gap="large")  # steps on the left, model box on the right
+steps_col.markdown(STEPS_HTML, unsafe_allow_html=True)
 with settings.container(border=True):
     st.markdown("#### המודל שלכם")
     up_file = st.file_uploader("קובץ מודל (‎.usdz‎, ‎.glb‎, ‎.obj‎, ‎.stl‎)", type=EXTS)
@@ -177,6 +184,8 @@ if go:
             settings.error("משהו השתבש עם המודל הזה. נסו סוג קובץ אחר, או שנו את 'איזה ציר למעלה' / 'סיבוב'.")
 
 res = st.session_state.get("result")
+st.markdown('<div class="row-gap"></div>', unsafe_allow_html=True)
+_, results, _ = st.columns([1, 10, 1])  # results: wide, centred under everything
 with results.container(border=True):
     if res:
         ex, ce, tr, sec = res["stats"]
