@@ -58,7 +58,7 @@ CSS = """
 .byline { direction: ltr; color: #FFFFFF; font-size: 1.05rem; font-family: 'Heebo', sans-serif;
   text-shadow: 0 2px 10px rgba(0, 0, 0, .25); }
 .tagline { direction: rtl; text-align: center; color: #FFFFFF; font-family: 'Bona Nova', serif !important;
-  font-weight: 700; font-size: 1.9rem; line-height: 1.2; margin: 0; letter-spacing: .5px;
+  font-weight: 700; font-size: 2.3rem; line-height: 1.2; margin: 44px 0 8px; letter-spacing: .5px;
   text-shadow: 0 2px 10px rgba(0, 0, 0, .25); }
 .credits { direction: ltr; text-align: right; color: rgba(255, 255, 255, .72); font-size: .8rem;
   line-height: 1.55; margin: 12px 6px 0; font-family: 'Heebo', sans-serif; }
@@ -88,7 +88,7 @@ if LOGO:
     mime = "image/svg+xml" if LOGO.endswith(".svg") else "image/" + LOGO.rsplit(".", 1)[1].replace("jpg", "jpeg")
     logo_html = '<img src="data:%s;base64,%s"/>' % (mime, base64.b64encode(open(LOGO, "rb").read()).decode())
 st.markdown("""
-<div class="topline"><div class="tagline">אין מקום אחר</div><div class="byline">By Nadav Frige, Ben Shneiderman, Adam Vardi</div></div>
+<div class="topline"><div class="byline">By Nadav Frige, Ben Shneiderman, Adam Vardi</div></div>
 <div class="hero">%s<div>
   <h1>בניה מחנאית</h1>
   <p>מעלים מודל, ומקבלים טיוטה ראשונה של ראש לבניה מחנאית: פרופיל, יציאות ומעטפת – מוכנים ל־SketchUp.</p>
@@ -224,3 +224,5 @@ padding:60px 30px;color:#6B7280;background:#FAFDFA">
 <div style="font-size:1.2rem;font-weight:700;color:#374151;margin:8px 0 4px">התוצאות יופיעו כאן</div>
 העלו מודל בצד ימין ולחצו <b>יצירת טיוטה</b>.
 </div>""", unsafe_allow_html=True)
+
+st.markdown('<div class="tagline">אין מקום אחר</div>', unsafe_allow_html=True)
