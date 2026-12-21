@@ -1,47 +1,43 @@
-"""Draft shell by the presentation steps: profile -> simplify -> verticals/horizontals
--> exits to the model surface -> shell of cells (quads etc.) split into triangles
-with hidden helper diagonals.
+"""Model surface -> finished half shell: cells, profile and exits.
 
-All lengths are cm. Profile plane is x = 0, (y, z) = (depth from the front, height).
-"""
+Two builders make the first shape (human.py bends the proven human half, general.py lays
+columns and rows around any other head). This file then makes it buildable: straight shared
+lines, nothing shorter than MIN_GAP, a closed flat bottom, one connected shell."""
 from dataclasses import dataclass, field
+
 import numpy as np
 import shapely
 import trimesh
-from shapely.geometry import LineString, MultiPoint, Point, Polygon
-from shapely.ops import linemerge, polygonize, unary_union
+from shapely.geometry import Polygon
 
-MIN_GAP = 6.0  # presentation: lines at least 6 cm apart
+from . import general, human
+from .surface import Surface
+
+MIN_GAP = 6.0  # cm: two parallel beams can not be closer
+SHELL_RGB = (226, 150, 96)
 
 
 @dataclass
 class Settings:
-    face_zone: float = 0.30      # front part of the depth that gets small bricks
-    face_step: float = 10.0      # vertical spacing in the face zone
-    back_step: float = 25.0      # vertical spacing behind the face zone
-    row_step: float = 14.0      # horizontal spacing (every 2nd row stops at the face zone)
-    simplify: float = 3.0        # profile simplification tolerance
-    snap: float = 3.0            # snap outline corners onto a grid line closer than this
-    sliver: float = 3.0          # merge cells thinner than this into a neighbour
-    side: int = 1                # +1: take exits on the +x half, -1: on the -x half
+    kind: str = "auto"      # auto / human / other
+    cell: float = 11.0      # size of the cells at the face, cm
+    side: int = 1           # the half that is copied: 1 = +x, -1 = -x
 
 
 @dataclass
 class Draft:
-    raw_section: list            # list of (y,z) segment pairs of the raw mid-plane cut
-    outline: Polygon             # simplified profile
-    ys: list                     # vertical line positions
-    zs: list                     # horizontal line positions
-    face_y: float
-    pts: np.ndarray              # half-shell points (x, y, z), int cm
-    tris: list                   # (a, b, c, visbits) CCW in (y,z) -> normal +x
-    cells: list                  # list of point-id rings
-    exits: list                  # (y, z, x)
-    profile: list                # (y1, z1, y2, z2) cell borders at x = 0
+    raw_section: list
+    pts: np.ndarray
+    tris: list              # (a, b, c, visible edge bits: ab=1 bc=2 ca=4)
+    mats: list              # material index per triangle
+    palette: list           # [(name, (r, g, b))]
+    cells: list
+    exits: list             # (y, z, x)
+    profile: list           # (y1, z1, y2, z2)
+    kind: str = "other"
     notes: list = field(default_factory=list)
 
 
-# ---------------------------------------------------------------- profile
 def mid_section(V, F, side=1):
     mesh = trimesh.Trimesh(V, F, process=False)
     # cut a hair off x=0: models built by mirroring have a seam of vertices exactly at x=0,
@@ -53,268 +49,224 @@ def mid_section(V, F, side=1):
     return np.asarray(segs)[:, :, 1:]  # (n, 2, [y, z])
 
 
-def profile_polygon(segs, notes):
-    """Outer outline of the middle cut. Open ends (an open neck, gaps in the mesh) are
-    joined to the nearest other open end by a straight line; holes inside (mouth
-    interior, eye sockets) are filled."""
-    q = np.round(segs, 2)
-    lines = [LineString(s) for s in q if not np.allclose(s[0], s[1])]
-    work = linemerge(unary_union(lines))
-    parts = list(getattr(work, "geoms", [work]))
-    ends = {}
-    for g in parts:
-        if g.is_closed:
-            continue
-        for p in (g.coords[0], g.coords[-1]):
-            k = (round(p[0], 2), round(p[1], 2))
-            ends[k] = ends.get(k, 0) + 1
-    loose = [np.array(k) for k, n in ends.items() if n == 1]
-    joins = []
-    while len(loose) > 1:
-        L = np.array(loose)
-        D = np.linalg.norm(L[:, None] - L[None], axis=2) + np.eye(len(L)) * 1e9
-        i, j = np.unravel_index(np.argmin(D), D.shape)
-        joins.append(LineString([loose[i], loose[j]]))
-        loose = [p for k, p in enumerate(loose) if k not in (i, j)]
-    if joins:
-        longest = max(j.length for j in joins)
-        if longest > 5:
-            notes.append("The middle cut was open (open neck or gaps); %d gap(s) were closed with "
-                         "straight lines, the longest %d cm." % (len(joins), round(longest)))
-    faces = list(polygonize(unary_union(lines + joins)))
-    if not faces:
-        raise ValueError("Could not make a closed profile from the middle cut.")
-    poly = unary_union(faces)
-    parts = sorted(getattr(poly, "geoms", [poly]), key=lambda g: g.area, reverse=True)
-    if len(parts) > 1 and parts[1].area > 0.05 * parts[0].area:
-        notes.append("The middle cut has %d separate pieces – only the biggest one is used." % len(parts))
-    return Polygon(parts[0].exterior)
+# ---------------------------------------------------------------- closing and cleaning
+def _edges(T):
+    d = {}
+    for t, f in enumerate(T):
+        for k in range(3):
+            d.setdefault(frozenset((int(f[k]), int(f[(k + 1) % 3]))), []).append((t, k))
+    return d
 
 
-def side_silhouette(V, F):
-    """Outline of the whole model seen from the side (all triangles projected on the
-    y-z plane). Used when parts of the model (a jaw, a body part off the middle) do not
-    cross the middle plane and would be lost from the middle cut."""
-    T = V[np.asarray(F)][:, :, 1:]                       # (n, 3, [y, z])
-    a, b = T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]
-    area = np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0])  # 2D cross product (newer numpy refuses np.cross in 2D)
-    T = T[area > 1e-6]
-    rings = np.concatenate([T, T[:, :1]], axis=1)
-    shape = shapely.union_all(shapely.polygons(rings)).buffer(1.0).buffer(-1.0)
-    parts = sorted(getattr(shape, "geoms", [shape]), key=lambda g: g.area, reverse=True)
-    return Polygon(parts[0].exterior)
+def close_bottom(P, T, V, M, ring):
+    """flat plate under the head from the lowest row (front seam -> back seam)"""
+    poly = Polygon([(P[i][0], P[i][1]) for i in ring])
+    new = []
+    if poly.is_valid and poly.area > 1:
+        look = {(round(P[i][0], 3), round(P[i][1], 3)): i for i in ring}
+        for g in shapely.constrained_delaunay_triangles(poly).geoms:
+            t = [look.get((round(x, 3), round(y, 3))) for x, y in g.exterior.coords[:-1]]
+            if None not in t:
+                new.append(t)
+    if len(new) != len(ring) - 2:  # not flat enough for that: strip between front and back
+        new, a, b = [], 0, len(ring) - 1
+        while b - a > 1:
+            if (a + b) % 2:
+                new.append([ring[a], ring[a + 1], ring[b]]); a += 1
+            else:
+                new.append([ring[a], ring[b - 1], ring[b]]); b -= 1
+    e = _edges(T)
+    for t in new:
+        T.append(t)
+        V.append(0)
+        near = [M[e[frozenset((t[k], t[(k + 1) % 3]))][0][0]] for k in range(3) if frozenset((t[k], t[(k + 1) % 3])) in e]
+        M.append(max(set(near), key=near.count) if near else M[0])
 
 
-def covers_model(poly, V, frac=0.9):
-    y0, z0, y1, z1 = poly.bounds
-    span = V.max(0) - V.min(0)
-    return (y1 - y0) >= frac * span[1] and (z1 - z0) >= frac * span[2]
+def straighten(P, fixed_z=False, reach_y=3.0):
+    """nodes that almost share a horizontal or a vertical of the profile get exactly the same one"""
+    for ax, reach in (((1, reach_y),) if fixed_z else ((2, 1.0), (1, reach_y))):
+        v = P[:, ax].copy()
+        left = np.ones(len(v), bool)
+        lo, hi = v.min(), v.max()
+        lines = []
+        while left.any():
+            grid = np.unique(np.round(v[left]))
+            n = [np.sum(left & (np.abs(v - g) <= reach)) for g in grid]
+            g = grid[int(np.argmax(n))]
+            m = left & (np.abs(v - g) <= reach)
+            t = lo if abs(g - lo) <= reach else hi if abs(g - hi) <= reach else np.round(np.mean(v[m]))
+            near = [q for q in lines if abs(q - t) < MIN_GAP]
+            if near and max(np.abs(v[m] - near[0])) <= 1.5 * reach:
+                t = near[0]
+            lines.append(t)
+            v[m] = t
+            left &= ~m
+        P[:, ax] = v
+    P[:] = np.round(P)
 
 
-def grid_positions(poly, st):
-    y0, z0, y1, z1 = poly.bounds
-    fs, bs, rs = max(st.face_step, MIN_GAP), max(st.back_step, MIN_GAP), max(st.row_step, MIN_GAP)
-    face_y = round(y0 + st.face_zone * (y1 - y0))
-    ys, y = [], y0 + fs
-    while y < face_y - MIN_GAP + 1e-6:
-        ys.append(round(y)); y += fs
-    y = face_y
-    while y < y1 - MIN_GAP:
-        ys.append(round(y)); y += bs
-    zs, z = [], z0 + rs
-    while z < z1 - MIN_GAP:
-        zs.append(round(z)); z += rs
-    return sorted(set(ys)), sorted(set(zs)), face_y
+def _normal(P, f):
+    return np.cross(P[f[1]] - P[f[0]], P[f[2]] - P[f[0]])
 
 
-def snap_outline(poly, ys, zs, snap):
-    def sn(v, grid):
-        if not grid:
-            return v
-        g = min(grid, key=lambda t: abs(t - v))
-        return g if abs(g - v) <= snap else v
-    c = [(sn(y, ys), sn(z, zs)) for y, z in poly.exterior.coords]
-    p = shapely.make_valid(Polygon(c))
-    if p.geom_type != "Polygon":
-        p = max((g for g in getattr(p, "geoms", [p]) if g.geom_type == "Polygon"), key=lambda g: g.area)
-    return Polygon(p.exterior)
-
-
-# ---------------------------------------------------------------- cells
-def make_cells(poly, ys, zs, face_y):
-    y0, z0, y1, z1 = poly.bounds
-    lines = [LineString([(y, z0 - 10), (y, z1 + 10)]) for y in ys]
-    for i, z in enumerate(zs):
-        # every 2nd horizontal only runs through the face zone -> bigger bricks at the back
-        end = y1 + 10 if (i % 2 == 0 or face_y >= y1) else face_y
-        lines.append(LineString([(y0 - 10, z), (end, z)]))
-    clipped = [l.intersection(poly) for l in lines]
-    work = unary_union([poly.exterior] + [g for g in clipped if not g.is_empty])
-    work = shapely.set_precision(work, 1.0)  # whole cm, keeps topology
-    cells = [c for c in polygonize(work) if c.area > 0 and poly.contains(c.representative_point())]
-    return cells
-
-
-def merge_slivers(cells, thick):
-    cells = list(cells)
-    changed = True
-    while changed:
-        changed = False
-        for i, c in enumerate(cells):
-            if 2 * c.area / c.length >= thick:
+def collapse_short(P, T, V, M, gap):
+    """join the two ends of every line shorter than the gap, when the shell stays closed and clean"""
+    skip = set()
+    while True:
+        E = _edges(T)
+        c = sorted((np.linalg.norm(P[a] - P[b]), a, b) for a, b in (tuple(sorted(e)) for e in E))
+        done = True
+        for L, a, b in c:
+            if L >= gap:
+                break
+            if (a, b) in skip:
                 continue
-            best, bl = None, 0.0
-            for j, d in enumerate(cells):
-                if j == i:
+            na = {v for f in T if a in f for v in f}
+            nb = {v for f in T if b in f for v in f}
+            seam_a, seam_b = P[a][0] == 0, P[b][0] == 0
+            shared = {v for f in T if a in f and b in f for v in f} - {a, b}
+            ok = (na & nb) - {a, b} == shared and not (seam_a and seam_b and len(E[frozenset((a, b))]) == 2)
+            for keep, drop in (((a, b), (b, a)) if seam_a or not seam_b else ((b, a), (a, b))):
+                if not ok or (P[drop][0] == 0 and P[keep][0] != 0):
                     continue
-                L = c.boundary.intersection(d.boundary).length
-                if L > bl:
-                    best, bl = j, L
-            if best is None:
-                continue
-            u = unary_union([c, cells[best]])
-            if u.geom_type != "Polygon":
-                continue
-            u = Polygon(u.exterior)
-            cells = [x for k, x in enumerate(cells) if k not in (i, best)] + [u]
-            changed = True
-            break
-    return cells
+                new = [[keep if v == drop else v for v in f] for f in T]
+                bad = False
+                for f, g in zip(T, new):
+                    if f != g and len(set(g)) == 3:
+                        n0, n1 = _normal(P, f), _normal(P, g)
+                        if np.linalg.norm(n1) < 4 or (np.linalg.norm(n0) > 4 and n0 @ n1 < 0.35 * np.linalg.norm(n0) * np.linalg.norm(n1)):
+                            bad = True
+                if bad:
+                    continue
+                # an edge that was visible on either side stays visible
+                seen = {frozenset(keep if v == drop else v for v in (f[k], f[(k + 1) % 3])) for f, q in zip(T, V) for k in range(3) if q >> k & 1}
+                live = [t for t, g in enumerate(new) if len(set(g)) == 3]
+                T[:] = [new[t] for t in live]
+                V[:] = [sum(1 << k for k in range(3) if frozenset((g[k], g[(k + 1) % 3])) in seen) for g in T]
+                M[:] = [M[t] for t in live]
+                done = False
+                break
+            if not done:
+                break
+            skip.add((a, b))
+        if done:
+            return
 
 
-def cell_rings(cells):
-    """Int-coordinate rings (CCW) with every shared node inserted (no T-junctions)."""
-    rings = []
-    for c in cells:
-        r = [(int(round(y)), int(round(z))) for y, z in shapely.orient_polygons(c).exterior.coords[:-1]]
-        rr = [p for k, p in enumerate(r) if p != r[k - 1]]
-        rings.append(rr)
-    nodes = sorted({p for r in rings for p in r})
-    N = np.array(nodes)
+def lines_and_cells(P, T, V, M, fold):
+    """visible lines: borders of cells and colors, never a loose end. Returns the cells."""
+    E = _edges(T)
+    for e, u in E.items():
+        a, b = tuple(e)
+        show = any(V[t] >> k & 1 for t, k in u) or len(u) != 2 or M[u[0][0]] != M[u[1][0]]
+        if not show:  # a sharp fold is a beam, also inside a cell
+            n = [_normal(P, T[t]) for t, _ in u]
+            c = n[0] @ n[1] / (np.linalg.norm(n[0]) * np.linalg.norm(n[1]) + 1e-9)
+            show = c < np.cos(np.radians(fold))
+        for t, k in u:
+            V[t] = V[t] | 1 << k if show else V[t] & ~(1 << k)
+    root = human._cells(T, V)
     out = []
-    for r in rings:
-        full = []
-        for k in range(len(r)):
-            a, b = np.array(r[k]), np.array(r[(k + 1) % len(r)])
-            full.append(tuple(a))
-            d = b - a
-            cr = d[0] * (N[:, 1] - a[1]) - d[1] * (N[:, 0] - a[0])
-            t = ((N - a) @ d) / max(d @ d, 1)
-            on = (cr == 0) & (t > 0) & (t < 1)
-            for idx in np.argsort(t[on]):
-                full.append(tuple(N[on][idx]))
-        full = [(int(y), int(z)) for y, z in full]
-        if len(full) >= 3:
-            out.append(full)
+    for r in np.unique(root):
+        border = {}
+        for t in np.where(root == r)[0]:
+            for k in range(3):
+                if V[t] >> k & 1:
+                    border[int(T[t][k])] = int(T[t][(k + 1) % 3])
+        a = next(iter(border)); ring = [a]
+        while border.get(ring[-1]) not in (None, a) and len(ring) <= len(border):
+            ring.append(border[ring[-1]])
+        out.append((ring, int(M[np.where(root == r)[0][0]])))
     return out
 
 
-# ---------------------------------------------------------------- exits
-def ray_x(V, F, qyz, side):
-    """Outermost hit of rays from (0, y, z) along side*x. nan where nothing is hit."""
-    T = V[F]
-    T = T[(T[:, :, 0] * side).max(1) > 0]
-    A, B, C = T[:, 0], T[:, 1], T[:, 2]
-    ymin, ymax = T[:, :, 1].min(1), T[:, :, 1].max(1)
-    zmin, zmax = T[:, :, 2].min(1), T[:, :, 2].max(1)
-    out = np.full(len(qyz), np.nan)
-    for i, (qy, qz) in enumerate(qyz):
-        m = (ymin <= qy) & (ymax >= qy) & (zmin <= qz) & (zmax >= qz)
-        if not m.any():
-            continue
-        a, b, c = A[m], B[m], C[m]
-        v0, v1 = b[:, 1:] - a[:, 1:], c[:, 1:] - a[:, 1:]
-        v2 = np.array([qy, qz]) - a[:, 1:]
-        d = v0[:, 0] * v1[:, 1] - v1[:, 0] * v0[:, 1]
-        ok = np.abs(d) > 1e-12
-        d = np.where(ok, d, 1)
-        u = (v2[:, 0] * v1[:, 1] - v1[:, 0] * v2[:, 1]) / d
-        v = (v0[:, 0] * v2[:, 1] - v2[:, 0] * v0[:, 1]) / d
-        hit = ok & (u >= -1e-9) & (v >= -1e-9) & (u + v <= 1 + 1e-9)
-        if not hit.any():
-            continue
-        x = (a[:, 0] + u * (b[:, 0] - a[:, 0]) + v * (c[:, 0] - a[:, 0]))[hit] * side
-        x = x[x > 0]
-        if len(x):
-            out[i] = x.max()
-    return out
+def outward(P, T, V):
+    vol = sum(np.dot(P[a], np.cross(P[b], P[c])) for a, b, c in T)
+    if vol < 0:
+        T[:] = [[a, c, b] for a, b, c in T]
+        V[:] = [(4 if v & 1 else 0) | (v & 2) | (1 if v & 4 else 0) for v in V]
+
+
+def check(d):
+    """what must hold for a head that can be built (used by the tests and the page)"""
+    P, T = d.pts, [t[:3] for t in d.tris]
+    E = _edges(T)
+    part = {i: i for f in T for i in f}
+
+    def r(i):
+        while part[i] != i:
+            i = part[i]
+        return i
+    for a, b, c in T:
+        part[r(a)] = r(b); part[r(b)] = r(c)
+    seen = {e for e, u in E.items() if any(d.tris[t][3] >> k & 1 for t, k in u)}
+    L = np.array([np.linalg.norm(P[a] - P[b]) for a, b in map(tuple, seen)])
+    return dict(open=sum(1 for e, u in E.items() if len(u) != 2 and not all(P[i][0] == 0 for i in e)),
+                seam=sum(1 for e, u in E.items() if len(u) == 2 and all(P[i][0] == 0 for i in e)),
+                parts=len({r(i) for i in part}), flat=int(sum(np.linalg.norm(_normal(P, f)) < 4 for f in T)),
+                short=int((L < MIN_GAP).sum()), shortest=float(L.min()), lines=len(L),
+                cells=len(d.cells), quads=float(np.mean([len(c[0]) == 4 for c in d.cells])),
+                tris=len(T), exits=len(d.exits), rows=len(np.unique(P[:, 2])), cols=len(np.unique(P[:, 1])))
 
 
 # ---------------------------------------------------------------- main
-def build_draft(V, F, st: Settings = Settings()):
-    notes = []
-    segs = mid_section(V, F, st.side)
-    raw = profile_polygon(segs, notes)
-    if not covers_model(raw, V):
-        # e.g. a skull whose jaw only touches the middle at the chin: the middle cut
-        # misses whole parts, so use the side outline of the whole model instead
-        sil = side_silhouette(V, F)
-        if sil.area > raw.area:
-            notes.append("Parts of the model do not cross the middle plane (for example a separate "
-                         "jaw), so the profile is the side outline of the whole model.")
-            raw = sil
-    poly = raw.simplify(st.simplify, preserve_topology=True)
-    ys, zs, face_y = grid_positions(poly, st)
-    poly = snap_outline(poly, ys, zs, st.snap)
-    cells = make_cells(poly, ys, zs, face_y)
-    cells = merge_slivers(cells, st.sliver)
-    rings = cell_rings(cells)
-
-    nodes = sorted({p for r in rings for p in r})
-    nid = {p: i for i, p in enumerate(nodes)}
-    region = unary_union([Polygon(r) for r in rings])
-    region = Polygon(region.exterior) if region.geom_type == "Polygon" else region.convex_hull
-    on_outline = np.array([region.exterior.distance(Point(p)) < 0.6 for p in nodes])
-
-    qyz = np.array(nodes, dtype=float)
-    xs = np.zeros(len(nodes))
-    inner = ~on_outline
-    hits = ray_x(V, F, qyz[inner], st.side)
-    xi = xs[inner]
-    good = ~np.isnan(hits)
-    if not good.any():
-        raise ValueError("No exit reached the model surface – check the orientation and the side.")
-    xi[good] = hits[good]
-    if (~good).any():
-        notes.append("%d exits found no surface; they were filled from their neighbours." % (~good).sum())
-        Q, G = qyz[inner], qyz[inner][good]
-        for k in np.where(~good)[0]:
-            d = np.linalg.norm(G - Q[k], axis=1)
-            nn = np.argsort(d)[:4]
-            w = 1 / (d[nn] + 1)
-            xi[k] = (hits[good][nn] * w).sum() / w.sum()
-    xs[inner] = np.maximum(np.round(xi), 1)
-    pts = np.array([[xs[i], y, z] for i, (y, z) in enumerate(nodes)], dtype=float)
-
-    tris, profile_edges = [], set()
-    for r in rings:
-        ids = [nid[p] for p in r]
-        ring_pairs = {tuple(sorted((ids[k], ids[(k + 1) % len(ids)]))) for k in range(len(ids))}
-        profile_edges |= ring_pairs
-        if len(ids) == 3:
-            tri_ids = [ids]
+def build_draft(V, F, st=None, skin=None, notes=None):
+    from .load_model import surface_samples
+    st, notes = st or Settings(), notes if notes is not None else []
+    H = float(V[:, 2].max())
+    P, f, b = surface_samples(V, F, 900000)
+    keep = P[:, 0] * st.side >= 0
+    P, f, b = P[keep] * [st.side, 1, 1], f[keep], b[keep]
+    if len(P) < 1000:
+        raise ValueError("That half of the model is empty.")
+    colored = skin is not None and (len(skin.images) > 0 or np.ptp(skin.rgb, axis=0).max() > 0.02)
+    rgb = skin.sample(f, b) if skin is not None else None
+    marks = human.looks_human(P, H) if st.kind == "auto" else human.landmarks(P, H) if st.kind == "human" else None
+    if st.kind == "human" and marks is None:
+        t = human.template()
+        marks = human.landmarks(human.dense(t[0], t[1]), t[0][:, 2].max())
+        notes.append("No clear nose was found, so the face features sit at their usual heights.")
+    if marks:
+        kind = "human"
+        W, T, vis, mat, pal = human.fit(P, H, marks, rgb if colored else None)
+        T, vis, mat = T.tolist(), vis.tolist(), mat.tolist()
+        P2 = W
+        straighten(P2, fixed_z=True, reach_y=2.0)
+    else:
+        kind = "other"
+        y0, y1 = P[:, 1].min(), P[:, 1].max()
+        sf = Surface(P, [0, (y0 + y1) / 2, 0.5 * H], rgb if colored else None)
+        inside = np.linalg.norm(P - sf.c, axis=1) < 0.72 * sf.look(sf.R, *sf.angles(P))
+        if inside.mean() > 0.08:
+            notes.append("This model is not one compact head (legs, open parts or several figures), "
+                         "so parts of it are simplified a lot. A model of only the head works best.")
+        sf.calm()
+        g = general.Shell(sf, H, max(st.cell, MIN_GAP + 1), human.front_line(P, H))
+        g.relax()
+        g.level()
+        P2, T, vis, mat, bottom = g.result()
+        T, vis, mat = T.tolist(), vis.tolist(), mat.tolist()
+        close_bottom(P2, T, vis, mat, bottom)
+        if g.pal is None:
+            one = tuple(int(v) for v in rgb.mean(0)) if rgb is not None and np.ptp(rgb.mean(0)) > 12 else SHELL_RGB
+            pal = [("shell", one)]
         else:
-            g = shapely.constrained_delaunay_triangles(Polygon(r))
-            tri_ids = []
-            for t in g.geoms:
-                c = [(int(round(y)), int(round(z))) for y, z in t.exterior.coords[:-1]]
-                if all(p in nid for p in c):
-                    tri_ids.append([nid[p] for p in c])
-        for a, b, c in tri_ids:
-            (ay, az), (by, bz), (cy, cz) = nodes[a], nodes[b], nodes[c]
-            cr = (by - ay) * (cz - az) - (bz - az) * (cy - ay)
-            if cr == 0:
-                continue
-            if cr < 0:
-                b, c = c, b
-            vis = 0
-            for bit, (i, j) in enumerate([(a, b), (b, c), (c, a)]):
-                if tuple(sorted((i, j))) in ring_pairs:
-                    vis |= 1 << bit
-            tris.append((a, b, c, vis))
-
-    exits = [(y, z, int(xs[i])) for i, (y, z) in enumerate(nodes) if inner[i]]
-    profile = [(nodes[a][0], nodes[a][1], nodes[b][0], nodes[b][1]) for a, b in sorted(profile_edges)]
-    return Draft(raw_section=segs, outline=poly, ys=ys, zs=zs, face_y=face_y, pts=pts,
-                 tris=tris, cells=[[nid[p] for p in r] for r in rings], exits=exits,
-                 profile=profile, notes=notes)
+            pal = [("color%d" % (k + 1), tuple(int(v) for v in np.clip(c, 0, 255))) for k, c in enumerate(g.pal)]
+        P2[:, 1] -= P2[:, 1].min()
+        P2[:, 2] -= P2[:, 2].min()
+        straighten(P2, reach_y=1.2)
+    outward(P2, T, vis)
+    collapse_short(P2, T, vis, mat, MIN_GAP if kind == "other" else 4.0)
+    cells = lines_and_cells(P2, T, vis, mat, 100 if kind == "human" else 50)
+    used = sorted({i for f in T for i in f})
+    new = {o: n for n, o in enumerate(used)}
+    P2 = P2[used] + 0.0
+    T = [[new[i] for i in f] for f in T]
+    cells = [([new[i] for i in r], m) for r, m in cells]
+    seen = sorted({tuple(sorted((f[k], f[(k + 1) % 3]))) for f, v in zip(T, vis) for k in range(3) if v >> k & 1})
+    prof = sorted({tuple(int(v) for v in (*P2[a][1:], *P2[b][1:])) for a, b in seen if (P2[a][1:] != P2[b][1:]).any()})
+    exits = sorted({(int(p[1]), int(p[2])): int(p[0]) for p in sorted(P2.tolist()) if p[0] > 0}.items())
+    d = Draft(raw_section=mid_section(V, F, st.side), pts=P2, tris=[(*f, v) for f, v in zip(T, vis)], mats=mat,
+              palette=pal, cells=cells, exits=[(y, z, x) for (y, z), x in exits], profile=prof, kind=kind, notes=notes)
+    return d

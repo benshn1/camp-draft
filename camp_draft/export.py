@@ -9,13 +9,11 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.collections import LineCollection
-from mpl_toolkits.mplot3d.art3d import Line3DCollection, Poly3DCollection
 import numpy as np
 import trimesh
 
 from .write3ds import VIS_AB, VIS_BC, VIS_CA, write_3ds
 
-SHELL_RGB = (226, 150, 96)
 REF_RGB = (170, 170, 175)
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -39,37 +37,38 @@ def full_shell(d):
 
 # ---------------------------------------------------------------- files
 def write_shell_3ds(path, d):
-    write_3ds(path, _shell_objects(d), {"Shell": SHELL_RGB})
+    write_3ds(path, _shell_objects(d), _materials(d))
 
 
 def write_combined_3ds(path, V, F, d):
     """ONE file to import: the model (see-through, no edge lines) + the draft shell."""
     Vr, Fr = lighten(V, F)
     objs = [dict(name="MODEL", V=Vr, F=Fr, flags=np.zeros(len(Fr), int), mat="Model")] + _shell_objects(d)
-    write_3ds(path, objs, {"Model": tuple(REF_RGB[:3]) + (60,), "Shell": SHELL_RGB})
+    write_3ds(path, objs, dict({"Model": tuple(REF_RGB[:3]) + (60,)}, **_materials(d)))
+
+
+def _materials(d):
+    return {n: c for n, c in d.palette}
 
 
 def _shell_objects(d):
+    """one object per half; the material of every triangle comes from its cell"""
     T = np.array([t[:3] for t in d.tris])
-    fl = []
-    for a, b, c, v in d.tris:  # payload bits: ab=1, bc=2, ca=4 -> 3ds bits
-        fl.append((VIS_AB if v & 1 else 0) | (VIS_BC if v & 2 else 0) | (VIS_CA if v & 4 else 0))
-    fl = np.array(fl)
-    objs = [dict(name="SHELL_R", V=d.pts, F=T, flags=fl, mat="Shell"),
-            dict(name="SHELL_L", V=d.pts * [-1, 1, 1], F=T[:, [0, 2, 1]],
-                 flags=np.array([(f & VIS_BC) | (VIS_AB if f & VIS_CA else 0) | (VIS_CA if f & VIS_AB else 0) for f in fl]),
-                 mat="Shell")]
-    return objs
+    fl = np.array([(VIS_AB if t[3] & 1 else 0) | (VIS_BC if t[3] & 2 else 0) | (VIS_CA if t[3] & 4 else 0) for t in d.tris])
+    names = [d.palette[m][0] for m in d.mats]
+    back = np.array([(f & VIS_BC) | (VIS_AB if f & VIS_CA else 0) | (VIS_CA if f & VIS_AB else 0) for f in fl])
+    return [dict(name="HEAD_R", V=d.pts, F=T, flags=fl, mat=names),
+            dict(name="HEAD_L", V=d.pts * [-1, 1, 1], F=T[:, [0, 2, 1]], flags=back, mat=names)]
 
 
 def write_payload(path, d):
     pts = ";".join("%d,%d,%d" % tuple(int(round(c)) for c in p) for p in d.pts)
-    tris = ";".join("%d,%d,%d,0,%d" % t for t in d.tris)
+    tris = ";".join("%d,%d,%d,%d,%d" % (*t[:3], m, t[3]) for t, m in zip(d.tris, d.mats))
     lines = [(0, y1, z1, 0, y2, z2) for y1, z1, y2, z2 in d.profile]
     lines += [(0, y, z, x, y, z) for y, z, x in d.exits]
     ls = ";".join(",".join(str(int(v)) for v in l) for l in lines)
     with open(path, "w") as fh:
-        fh.write("Camp draft half~1~%s~%s~%s" % (pts, tris, ls))
+        fh.write("Camp draft half~1~%s~%s~%s~%s" % (pts, tris, ls, ";".join("%s,%d,%d,%d" % (n, *c) for n, c in d.palette)))
 
 
 def write_shell_json(path, d):
@@ -78,25 +77,44 @@ def write_shell_json(path, d):
         "info": "Draft half made by Camp Draft. Real cm, x=0 middle plane, x>0 the half, "
                 "front toward -y (y=0 front), z=0 bottom. Mirror with scale(-1,1,1).",
         "pts": [[float(c) for c in p] for p in d.pts],
-        "faces": [[list(map(int, r)), 0] for r in d.cells],
+        "faces": [[list(map(int, r)), m] for r, m in d.cells],
         "vis": [list(map(int, v)) for v in vis],
         "exits": [[y, z, x, "shell"] for y, z, x in d.exits],
         "profile": [list(p) for p in d.profile],
-        "colors": [["Shell", list(SHELL_RGB)]],
+        "colors": [[n, list(c)] for n, c in d.palette],
     }
     with open(path, "w") as fh:
         json.dump(data, fh)
 
 
+def tri_rgb(d):
+    return np.array([d.palette[m][1] for m in d.mats] * 2, float)
+
+
 def write_glb(path, d):
-    pts, tris, _ = full_shell(d)
+    """flat colored cells with their lines, for the preview on the page"""
+    pts, tris, vis = full_shell(d)
     g = np.stack([pts[:, 0], pts[:, 2], -pts[:, 1]], axis=1) / 100.0  # Z-up cm -> glTF Y-up m
-    mat = trimesh.visual.material.PBRMaterial(baseColorFactor=list(SHELL_RGB) + [255],
-                                              metallicFactor=0.0, roughnessFactor=0.9,
-                                              doubleSided=True)
-    m = trimesh.Trimesh(g, tris, process=False,
-                        visual=trimesh.visual.TextureVisuals(material=mat))
-    m.export(path)
+    c = tri_rgb(d)
+    sc = trimesh.Scene()
+    for k in np.unique(c, axis=0):
+        t = tris[(c == k).all(1)]
+        mat = trimesh.visual.material.PBRMaterial(baseColorFactor=[int(255 * (v / 255) ** 2.2) for v in k] + [255],
+                                                  metallicFactor=0.0, roughnessFactor=0.9, doubleSided=True)
+        sc.add_geometry(trimesh.Trimesh(g[t].reshape(-1, 3), np.arange(3 * len(t)).reshape(-1, 3), process=False,
+                                        visual=trimesh.visual.TextureVisuals(material=mat)))
+    a = g[[v[0] for v in vis]]; b = g[[v[1] for v in vis]]  # lines as thin 3-sided bars
+    u = b - a; u /= np.linalg.norm(u, axis=1, keepdims=True) + 1e-9
+    w = np.cross(u, np.where(np.abs(u[:, 2:]) < .9, [[0, 0, 1.]], [[1., 0, 0]]))
+    w /= np.linalg.norm(w, axis=1, keepdims=True) + 1e-9
+    q = np.cross(u, w); r = 0.0045
+    k3 = [w * np.cos(x) * r + q * np.sin(x) * r for x in (0, 2.094, 4.189)]
+    B = np.stack([a + k3[0], a + k3[1], a + k3[2], b + k3[0], b + k3[1], b + k3[2]], 1).reshape(-1, 3)
+    f = np.array([[0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4], [2, 0, 3], [2, 3, 5]])
+    f = (f[None] + 6 * np.arange(len(a))[:, None, None]).reshape(-1, 3)
+    mat = trimesh.visual.material.PBRMaterial(baseColorFactor=[25, 25, 25, 255], metallicFactor=0.0, roughnessFactor=1.0, doubleSided=True)
+    sc.add_geometry(trimesh.Trimesh(B, f, process=False, visual=trimesh.visual.TextureVisuals(material=mat)))
+    sc.export(path)
 
 
 # ---------------------------------------------------------------- images
@@ -106,33 +124,55 @@ def _shade(pts, tris, rgb):
     n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-9
     light = np.array([-0.4, -0.7, 0.6]); light /= np.linalg.norm(light)
     k = 0.45 + 0.55 * np.abs(n @ light)
-    return np.clip(np.outer(k, np.array(rgb) / 255.0), 0, 1)
+    return np.clip(k[:, None] * np.asarray(rgb, float) / 255.0, 0, 1)
 
 
-def _view(ax, d, elev, azim, title):
+def picture(d, az, el=4.0, size=620, back=(255, 255, 255)):
+    """small exact renderer (depth buffer), so nothing hidden ever shows through"""
     pts, tris, vis = full_shell(d)
-    ax.add_collection3d(Poly3DCollection(pts[tris], facecolors=_shade(pts, tris, SHELL_RGB),
-                                         edgecolors="none"))
-    e, a = np.radians(elev), np.radians(azim)
-    cam = np.array([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)])
-    A, B, C = pts[tris[:, 0]], pts[tris[:, 1]], pts[tris[:, 2]]
-    facing = np.cross(B - A, C - A) @ cam > 0
-    ax.add_collection3d(Line3DCollection([(pts[i], pts[j]) for i, j, t in vis if facing[t]],
-                                         colors="k", linewidths=0.4))
-    lo, hi = pts.min(0), pts.max(0)
-    ax.set_xlim(lo[0], hi[0]); ax.set_ylim(lo[1], hi[1]); ax.set_zlim(lo[2], hi[2])
-    ax.set_box_aspect(hi - lo + 1)
-    ax.set_proj_type("ortho")
-    ax.view_init(elev=elev, azim=azim)
-    ax.set_axis_off()
-    ax.set_title(title, fontsize=11)
+    a, b = np.radians(az), np.radians(el)
+    p = pts - (pts.min(0) + pts.max(0)) / 2
+    x = p[:, 0] * np.cos(a) + p[:, 1] * np.sin(a)
+    y = -p[:, 0] * np.sin(a) + p[:, 1] * np.cos(a)
+    q = np.stack([x, y * np.cos(b) + p[:, 2] * -np.sin(b), p[:, 2] * np.cos(b) + y * np.sin(b)], 1)
+    s = 2  # supersampling
+    n = size * s
+    k = 0.92 * n / np.linalg.norm(np.ptp(pts, axis=0)[[0, 2]] if False else np.array([np.ptp(q[:, 0]), np.ptp(q[:, 2])]).max())
+    X, Y, D = q[:, 0] * k + n / 2, n / 2 - q[:, 2] * k, q[:, 1] * k
+    col = _shade(q, tris, tri_rgb(d)) * 255
+    img = np.tile(np.array(back, float), (n, n, 1)); zb = np.full((n, n), np.inf)
+    for t, (i, j, l) in enumerate(tris):
+        x0, x1 = int(max(min(X[i], X[j], X[l]), 0)), int(min(max(X[i], X[j], X[l]) + 2, n))
+        y0, y1 = int(max(min(Y[i], Y[j], Y[l]), 0)), int(min(max(Y[i], Y[j], Y[l]) + 2, n))
+        d2 = (X[j] - X[i]) * (Y[l] - Y[i]) - (Y[j] - Y[i]) * (X[l] - X[i])
+        if abs(d2) < 1e-6 or x1 <= x0 or y1 <= y0:
+            continue
+        gx, gy = np.meshgrid(np.arange(x0, x1) + .5, np.arange(y0, y1) + .5)
+        u = ((X[j] - gx) * (Y[l] - gy) - (Y[j] - gy) * (X[l] - gx)) / d2
+        v = ((X[l] - gx) * (Y[i] - gy) - (Y[l] - gy) * (X[i] - gx)) / d2
+        w = 1 - u - v
+        z = u * D[i] + v * D[j] + w * D[l]
+        m = (u >= -1e-6) & (v >= -1e-6) & (w >= -1e-6) & (z < zb[y0:y1, x0:x1])
+        zb[y0:y1, x0:x1][m] = z[m]
+        img[y0:y1, x0:x1][m] = col[t]
+    for i, j, _ in vis:
+        c = max(int(np.hypot(X[i] - X[j], Y[i] - Y[j]) * 1.3), 2)
+        t = np.linspace(0, 1, c)
+        px, py, pz = X[i] + (X[j] - X[i]) * t, Y[i] + (Y[j] - Y[i]) * t, D[i] + (D[j] - D[i]) * t
+        for ox in (0, 1):
+            for oy in (0, 1):
+                u, v = np.clip(px + ox, 0, n - 1).astype(int), np.clip(py + oy, 0, n - 1).astype(int)
+                m = pz < zb[v, u] + 2.0 * k
+                img[v[m], u[m]] = 20
+    return img.reshape(size, s, size, s, 3).mean((1, 3)).astype(np.uint8)
 
 
 def views_and_exits(path, d):
     fig = plt.figure(figsize=(17, 9), dpi=110)
     gs = fig.add_gridspec(2, 3, width_ratios=[1, 1, 1.5])
-    for k, (e, a, t) in enumerate([(0, -90, "Front"), (0, 0, "Side"), (18, -55, "3/4"), (0, 90, "Back")]):
-        _view(fig.add_subplot(gs[k // 2, k % 2], projection="3d"), d, e, a, t)
+    for k, (a, el, t) in enumerate([(0, 4, "Front"), (90, 4, "Side"), (40, 8, "3/4"), (180, 4, "Back")]):
+        ax = fig.add_subplot(gs[k // 2, k % 2])
+        ax.imshow(picture(d, a, el)); ax.set_axis_off(); ax.set_title(t, fontsize=11)
     ax = fig.add_subplot(gs[:, 2])
     raw = d.raw_section
     ax.add_collection(LineCollection(raw, colors="#bbbbbb", linewidths=0.6))
@@ -145,7 +185,6 @@ def views_and_exits(path, d):
         for y, z, x in d.exits:
             ax.annotate(str(x), (y, z), fontsize=6, xytext=(2, 2), textcoords="offset points")
         fig.colorbar(sc, ax=ax, fraction=0.03, label="exit length (cm)")
-    ax.axvline(d.face_y, color="tab:red", lw=0.6, ls="--")
     ax.set_aspect("equal")
     ax.autoscale()
     ax.set_title("Profile + exits (side, face on the left)\n%d exits, %d cells, %d triangles per half"
@@ -175,34 +214,21 @@ COMBINED = "IMPORT_THIS_model_and_draft.3ds"
 
 HOWTO = """Camp Draft - what is in this folder
 ===================================
-EASIEST: in SketchUp choose File > Import, pick IMPORT_THIS_model_and_draft.3ds,
-click Options, set Units to Centimeters, and import. You get the model (grey,
-see-through) and the draft (orange) together, in the right place and size.
-
-CAMP-METHOD BUILD (adds the profile + exit lines and a mirrored half component):
-open Window > Ruby Console in SketchUp and type
-  load 'C:/full/path/to/build_draft.rb'
-(use forward slashes). It builds BOTH the model (group "Reference model", on the
-layer "Camp reference", see-through) and the draft (group "Camp draft head").
-All sizes are real centimetres.
-
-build_draft.rb        The builder. Needs draft_payload.txt and reference_mesh.txt
-                      next to it. The draft is built the camp way: a half component +
-                      mirrored copy, hidden helper diagonals, and a group
-                      "Profiles + exits" with the profile and exit lines.
-reference_mesh.txt    The model for the builder (lightened if it was very detailed).
-draft_payload.txt     The draft for the builder.
-reference_model.3ds   The full model as 3DS, only if you want to import it by hand:
-                      File > Import, Options > Units = Centimeters. The face points
-                      to -y (toward the front, green axis negative), middle on red = 0.
-draft_shell.3ds       Draft shell as plain 3DS, same place as the model.
+head.3ds              THE RESULT: the finished simplified head, colored, closed, in
+                      real size. In SketchUp: File > Import, click Options, set Units
+                      to Centimeters, and import.
+IMPORT_THIS_model_and_draft.3ds
+                      The same head together with the see-through model.
+views_and_exits.png   Front, side, 3/4, back + the exits map (exit lengths in cm).
+reference_check.png   Check the orientation: face in front, middle plane in the middle.
+reference_model.3ds   The model itself (only the head) as 3DS.
 shell.json            The half in the camp-sketchup-figures skill format, so Claude can
                       keep working on it with the skill.
-views_and_exits.png   Front, side, 3/4, back + the exits map.
-reference_check.png   Check the orientation: face in front, middle plane in the middle.
 
-This is a FIRST DRAFT made by rules only. Eyes, nose, brows, jaw, mouth, horns,
-crests and the final "flow" still need hand work (or Claude with the skill).
+Optional, camp-method build with the profile + exit lines and a mirrored half
+component: Window > Ruby Console, then
+  load 'C:/full/path/to/build_draft.rb'      (forward slashes)
+build_draft.rb needs draft_payload.txt and reference_mesh.txt next to it.
 """
 
 
@@ -249,7 +275,7 @@ def export_all(out_dir, V, F, d):
     p = lambda n: os.path.join(out_dir, n)
     write_3ds(p("reference_model.3ds"), [dict(name="REF", V=V, F=F, mat="Reference")],
               {"Reference": REF_RGB})
-    write_shell_3ds(p("draft_shell.3ds"), d)
+    write_shell_3ds(p("head.3ds"), d)
     write_combined_3ds(p(COMBINED), V, F, d)
     write_payload(p("draft_payload.txt"), d)
     write_reference_mesh(p("reference_mesh.txt"), V, F)
@@ -265,5 +291,5 @@ def export_all(out_dir, V, F, d):
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for n in sorted(os.listdir(out_dir)):
             z.write(p(n), n)
-    return dict(zip=zpath, combined=p(COMBINED), shell=p("draft_shell.3ds"), glb=os.path.abspath(glb), views=p("views_and_exits.png"),
+    return dict(zip=zpath, combined=p(COMBINED), shell=p("head.3ds"), glb=os.path.abspath(glb), views=p("views_and_exits.png"),
                 check=p("reference_check.png"))

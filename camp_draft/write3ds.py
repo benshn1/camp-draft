@@ -37,8 +37,11 @@ def _object(name, V, F, flags, mat):
     fd = np.zeros((len(F), 4), "<u2")
     fd[:, :3] = F
     fd[:, 3] = flags
-    grp = _cstr(mat, 16) + struct.pack("<H", len(F)) + np.arange(len(F), dtype="<u2").tobytes()
-    faces = struct.pack("<H", len(F)) + fd.tobytes() + _chunk(0x4130, grp)
+    faces = struct.pack("<H", len(F)) + fd.tobytes()
+    names = np.array([mat] * len(F) if isinstance(mat, str) else list(mat))
+    for m in dict.fromkeys(names.tolist()):
+        i = np.where(names == m)[0]
+        faces += _chunk(0x4130, _cstr(m, 16) + struct.pack("<H", len(i)) + i.astype("<u2").tobytes())
     tri = _chunk(0x4110, vl) + _chunk(0x4160, axis) + _chunk(0x4120, faces)
     return _chunk(0x4000, _cstr(name) + _chunk(0x4100, tri))
 
@@ -58,6 +61,7 @@ def _split(V, F, flags, maxv=65000):
 
 def write_3ds(path, objects, materials):
     """objects: list of dicts {name, V (Nx3), F (Mx3), flags (M,) optional, mat}
+    mat: one material name, or (objects that are not split) one name per triangle
     materials: dict name -> (r, g, b)"""
     body = _chunk(0x3D3E, struct.pack("<I", 3))
     for name, rgb in materials.items():
