@@ -160,21 +160,24 @@ def reference_check(path, V, F):
     plt.close(fig)
 
 
-HOWTO = """Camp Draft – what is in this folder
+HOWTO = """Camp Draft - what is in this folder
 ===================================
-All sizes are real centimetres. In SketchUp: File > Import, choose the .3ds file,
-open Options and set Units to Centimeters.
+ONE STEP: unzip this folder, open Window > Ruby Console in SketchUp and type
+  load 'C:/full/path/to/build_draft.rb'
+(use forward slashes). It builds BOTH the model (group "Reference model", on the
+layer "Camp reference", see-through) and the draft (group "Camp draft head").
+All sizes are real centimetres.
 
-reference_model.3ds   The reference model converted to 3DS, scaled and turned so the
-                      face points to -y (SketchUp: toward the front, green axis negative),
-                      middle plane on the red axis = 0.
-draft_shell.3ds       Draft shell, both halves, in the same place as the reference.
-build_draft.rb +      Builds the draft in SketchUp exactly as the camp method wants it:
-draft_payload.txt     a half component + mirrored copy, hidden helper diagonals, and a
-                      group "Profiles + exits" with the profile and exit lines.
-                      Keep both files in one folder, open Window > Ruby Console and type:
-                        load 'C:/full/path/to/build_draft.rb'
-                      (use forward slashes)
+build_draft.rb        The builder. Needs draft_payload.txt and reference_mesh.txt
+                      next to it. The draft is built the camp way: a half component +
+                      mirrored copy, hidden helper diagonals, and a group
+                      "Profiles + exits" with the profile and exit lines.
+reference_mesh.txt    The model for the builder (lightened if it was very detailed).
+draft_payload.txt     The draft for the builder.
+reference_model.3ds   The full model as 3DS, only if you want to import it by hand:
+                      File > Import, Options > Units = Centimeters. The face points
+                      to -y (toward the front, green axis negative), middle on red = 0.
+draft_shell.3ds       Draft shell as plain 3DS, same place as the model.
 shell.json            The half in the camp-sketchup-figures skill format, so Claude can
                       keep working on it with the skill.
 views_and_exits.png   Front, side, 3/4, back + the exits map.
@@ -185,6 +188,44 @@ crests and the final "flow" still need hand work (or Claude with the skill).
 """
 
 
+REF_MAX_TRIS = 40000  # keeps the SketchUp build quick
+
+
+def lighten(V, F, max_tris=REF_MAX_TRIS):
+    """Vertex clustering: snap points to a grid that grows until the mesh is small enough."""
+    V, F = np.asarray(V, float), np.asarray(F)
+    cell = 0.5
+    while len(F) > max_tris:
+        key = np.round(V / cell).astype(np.int64)
+        uniq, inv = np.unique(key, axis=0, return_inverse=True)
+        inv = inv.reshape(-1)
+        Vn = np.zeros((len(uniq), 3)); np.add.at(Vn, inv, V)
+        Vn /= np.bincount(inv, minlength=len(uniq))[:, None]
+        Fn = _keep(inv[F])  # drop collapsed and duplicate triangles
+        if len(Fn) <= max_tris:
+            return Vn, Fn
+        cell *= 1.4
+    return V, F
+
+
+def _keep(Fn):
+    Fn = Fn[(Fn[:, 0] != Fn[:, 1]) & (Fn[:, 1] != Fn[:, 2]) & (Fn[:, 0] != Fn[:, 2])]
+    _, first = np.unique(np.sort(Fn, axis=1), axis=0, return_index=True)
+    return Fn[np.sort(first)]
+
+
+def write_reference_mesh(path, V, F):
+    """Model for build_draft.rb: 'x,y,z;...~a,b,c;...' (cm, 1 decimal, 0-based ids)."""
+    V, F = lighten(V, F)
+    used = np.unique(F)
+    remap = -np.ones(len(V), int); remap[used] = np.arange(len(used))
+    pts = ";".join("%.1f,%.1f,%.1f" % tuple(p) for p in V[used])
+    tris = ";".join("%d,%d,%d" % tuple(t) for t in remap[F])
+    with open(path, "w", encoding="ascii") as fh:
+        fh.write(pts + "~" + tris)
+    return len(F)
+
+
 def export_all(out_dir, V, F, d):
     os.makedirs(out_dir, exist_ok=True)
     p = lambda n: os.path.join(out_dir, n)
@@ -192,11 +233,12 @@ def export_all(out_dir, V, F, d):
               {"Reference": REF_RGB})
     write_shell_3ds(p("draft_shell.3ds"), d)
     write_payload(p("draft_payload.txt"), d)
+    write_reference_mesh(p("reference_mesh.txt"), V, F)
     shutil.copy(os.path.join(HERE, "build_draft.rb"), p("build_draft.rb"))
     write_shell_json(p("shell.json"), d)
     views_and_exits(p("views_and_exits.png"), d)
     reference_check(p("reference_check.png"), V, F)
-    with open(p("HOW_TO_USE.txt"), "w") as fh:
+    with open(p("HOW_TO_USE.txt"), "w", encoding="utf-8") as fh:
         fh.write(HOWTO)
     glb = os.path.join(out_dir, "..", os.path.basename(out_dir) + "_preview.glb")
     write_glb(glb, d)
