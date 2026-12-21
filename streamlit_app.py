@@ -30,15 +30,37 @@ CSS = """
 [data-testid="stCaptionContainer"], .stRadio label, [data-testid="stFileUploaderDropzoneInstructions"] {
   direction: rtl; text-align: right; }
 [data-testid="stImageCaption"] { direction: rtl; }
+/* calm forest background, white cards on top */
+.stApp { background: linear-gradient(180deg, #22402F 0%, #1A3325 100%) fixed; }
+[data-testid="stHeader"] { background: transparent; }
+.hero, .step, .card {
+  background: #FFFFFF; border: none !important; border-radius: 18px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .22); }
+/* the two bordered boxes (settings, results): Streamlit 1.5x and older markup */
+[data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"] > [data-testid="stVerticalBlock"],
+[data-testid="stVerticalBlockBorderWrapper"] {
+  background: #FFFFFF; border: none !important; border-radius: 18px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .22); padding: 22px 24px; }
+/* buttons and fields that would take the dark page color: keep them white */
+[data-testid="stBaseButton-secondary"], [data-testid="stFileUploader"] button {
+  background: #FFFFFF !important; color: #1F2937 !important; border: 1px solid #D3DED7 !important; }
+[data-testid="stBaseButton-secondary"]:hover, [data-testid="stFileUploader"] button:hover {
+  border-color: #2F7D4A !important; color: #2F7D4A !important; }
+[data-testid="stExpander"] details, [data-testid="stExpander"] summary { background: #FFFFFF; }
+[data-testid="stAlert"], [data-testid="stAlert"] > div, [data-testid="stAlertContainer"] {
+  background: #EEF6F0 !important; color: #1F2937 !important; border-radius: 12px; }
+[data-testid="stAlert"] p, [data-testid="stAlert"] svg { color: #1F2937 !important; fill: #2F7D4A; }
+[data-testid="stFileChip"], [data-testid="stFileUploaderFile"] {
+  background: #FFFFFF !important; border: 1px solid #D3DED7; border-radius: 10px; }
+[data-testid="stFileChip"] *, [data-testid="stFileUploaderFile"] * { color: #1F2937 !important; }
 .hero { direction: rtl; text-align: right; display: flex; align-items: center; gap: 22px;
-  padding: 26px 30px; border-radius: 18px; margin-bottom: 26px;
-  background: linear-gradient(135deg, #EAF6EA 0%, #F7FBF7 100%); border: 1px solid #D5EBD5; }
+  padding: 26px 30px; margin-bottom: 22px; }
 .hero img { width: 96px; height: 96px; object-fit: cover; border-radius: 16px; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
 .hero h1 { font-size: 2.3rem; font-weight: 800; margin: 0; padding: 0; color: #111827; }
 .hero p { margin: 6px 0 0; color: #4B5563; font-size: 1.05rem; }
 .steps { direction: rtl; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 26px; }
-.step { background: #fff; border: 1px solid #E5E7EB; border-radius: 14px; padding: 16px 18px; text-align: right; }
-.step b { display: block; color: #1C8C1C; font-size: .85rem; margin-bottom: 4px; }
+.step { padding: 16px 18px; text-align: right; border-radius: 16px; }
+.step b { display: block; color: #2F7D4A; font-size: .85rem; margin-bottom: 4px; }
 .step span { color: #374151; font-size: .95rem; line-height: 1.45; }
 .note { direction: rtl; text-align: right; color: #6B7280; font-size: .88rem; margin-top: 8px; }
 .stat { direction: rtl; text-align: right; font-size: 1.05rem; }
@@ -91,7 +113,7 @@ def he(msg):
 
 
 results, settings = st.columns([2, 1], gap="large")  # settings on the right (RTL)
-with settings:
+with settings.container(border=True):
     st.markdown("#### המודל שלכם")
     up_file = st.file_uploader("קובץ מודל (‎.usdz‎, ‎.glb‎, ‎.obj‎, ‎.stl‎)", type=EXTS)
     height = st.number_input("גובה הראש (ס״מ)", 50.0, 2000.0, 223.0, 1.0,
@@ -147,7 +169,7 @@ if go:
             settings.error("משהו השתבש עם המודל הזה. נסו סוג קובץ אחר, או שנו את 'איזה ציר למעלה' / 'סיבוב'.")
 
 res = st.session_state.get("result")
-with results:
+with results.container(border=True):
     if res:
         ex, ce, tr, sec = res["stats"]
         m3, m2, m1 = st.columns(3)  # right to left: exits first
@@ -167,7 +189,7 @@ with results:
                 '<script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js"></script>'
                 '<model-viewer src="data:model/gltf-binary;base64,%s" camera-controls auto-rotate '
                 'camera-orbit="-30deg 75deg auto" shadow-intensity="1" exposure="1.1" '
-                'style="width:100%%;height:360px;background:#F3F7F3;border-radius:14px"></model-viewer>'
+                'style="width:100%%;height:360px;background:#F2F6F3;border-radius:14px"></model-viewer>'
                 '<div style="font:13px Heebo,sans-serif;color:#6B7280;direction:rtl;text-align:center;margin-top:6px">'
                 'המעטפת בתלת־ממד – גררו כדי לסובב</div>' % b64, height=395)
         with c2:
@@ -175,7 +197,7 @@ with results:
                      use_container_width=True)
     else:
         st.markdown("""
-<div style="direction:rtl;text-align:right;border:2px dashed #CFE5CF;border-radius:18px;
+<div style="direction:rtl;text-align:right;border:2px dashed #CFE0D4;border-radius:18px;
 padding:60px 30px;color:#6B7280;background:#FAFDFA">
 <div style="font-size:2.4rem">⛺</div>
 <div style="font-size:1.2rem;font-weight:700;color:#374151;margin:8px 0 4px">התוצאות יופיעו כאן</div>
