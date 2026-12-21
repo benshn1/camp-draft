@@ -1,0 +1,6 @@
+usd-core
+trimesh
+shapely>=2.1
+numpy
+matplotlib
+streamlit
