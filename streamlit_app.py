@@ -24,7 +24,7 @@ CSS = """
 @import url('https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&family=Bona+Nova:wght@700&display=swap');
 .stApp p, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp li, .stApp input,
 .stApp small, .hero, .steps, .note { font-family: 'Heebo', sans-serif !important; }
-.block-container { padding-top: 2.8rem; padding-bottom: 4rem; max-width: 1180px; }
+.block-container { padding-top: 1.6rem; padding-bottom: 4rem; max-width: 1180px; }
 /* right-to-left text; widgets keep their own direction so sliders still work */
 .stMarkdown, .stAlert, [data-testid="stWidgetLabel"], [data-testid="stExpander"] summary,
 [data-testid="stCaptionContainer"], .stRadio label, [data-testid="stFileUploaderDropzoneInstructions"] {
@@ -53,8 +53,12 @@ CSS = """
 [data-testid="stFileChip"], [data-testid="stFileUploaderFile"] {
   background: #FFFFFF !important; border: 1px solid #D3DED7; border-radius: 10px; }
 [data-testid="stFileChip"] *, [data-testid="stFileUploaderFile"] * { color: #1F2937 !important; }
+.topline { direction: rtl; display: flex; justify-content: center; align-items: baseline; gap: 22px;
+  flex-wrap: wrap; margin: 0 0 22px; }
+.byline { direction: ltr; color: #FFFFFF; font-size: 1.05rem; font-family: 'Heebo', sans-serif;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, .25); }
 .tagline { direction: rtl; text-align: center; color: #FFFFFF; font-family: 'Bona Nova', serif !important;
-  font-weight: 700; font-size: 1.9rem; line-height: 1.2; margin: 0 0 22px; letter-spacing: .5px;
+  font-weight: 700; font-size: 1.9rem; line-height: 1.2; margin: 0; letter-spacing: .5px;
   text-shadow: 0 2px 10px rgba(0, 0, 0, .25); }
 .credits { direction: ltr; text-align: right; color: rgba(255, 255, 255, .72); font-size: .8rem;
   line-height: 1.55; margin: 12px 6px 0; font-family: 'Heebo', sans-serif; }
@@ -84,7 +88,7 @@ if LOGO:
     mime = "image/svg+xml" if LOGO.endswith(".svg") else "image/" + LOGO.rsplit(".", 1)[1].replace("jpg", "jpeg")
     logo_html = '<img src="data:%s;base64,%s"/>' % (mime, base64.b64encode(open(LOGO, "rb").read()).decode())
 st.markdown("""
-<div class="tagline">אין מקום אחר</div>
+<div class="topline"><div class="tagline">אין מקום אחר</div><div class="byline">By Nadav Frige, Ben Shneiderman, Adam Vardi</div></div>
 <div class="hero">%s<div>
   <h1>בניה מחנאית</h1>
   <p>מעלים מודל, ומקבלים טיוטה ראשונה של ראש לבניה מחנאית: פרופיל, יציאות ומעטפת – מוכנים ל־SketchUp.</p>
@@ -150,7 +154,7 @@ with settings.container(border=True):
     go = st.button("יצירת טיוטה", type="primary", use_container_width=True)
     st.markdown('<div class="note">זו נקודת התחלה שנבנתה לפי כללים. עיניים, גבות, אף, לסת, קרניים '
                 'וה"זרימה" הסופית עדיין דורשים עבודת יד.</div>', unsafe_allow_html=True)
-settings.markdown('<div class="credits">By Nadav Frige, Ben Shneiderman, Adam Vardi<br>MF19 Product</div>',
+settings.markdown('<div class="credits">MF19 Product</div>',
                   unsafe_allow_html=True)
 
 if go:
