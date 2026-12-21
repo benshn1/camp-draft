@@ -102,7 +102,7 @@ STEPS_HTML = """
 <div class="steps">
   <div class="step"><div class="num">1</div><div><b>הכנה</b><span>המודל מסתובב כשהפנים קדימה, הגוף נחתך מתחת לסנטר, והראש מקבל את הגובה שבחרתם.</span></div></div>
   <div class="step"><div class="num">2</div><div><b>פישוט</b><span>לפי שיטת המצגת: שורות ועמודות ישרות, תאים קטנים בפנים וגדולים בגולגולת, לפי הצורה והצבעים של המודל. פנים אנושיות מקבלות עיניים, גבות, אף, שפתיים ולסת.</span></div></div>
-  <div class="step"><div class="num">3</div><div><b>ל־SketchUp</b><span>מורידים קובץ ‎.3ds‎ אחד: ראש סגור, צבוע ובגודל אמיתי. בנוסף יש תמונה של 4 מבטים ומפת היציאות.</span></div></div>
+  <div class="step"><div class="num">3</div><div><b>ל־SketchUp</b><span>מורידים קובץ ‎.3ds‎ אחד: ראש סגור, צבוע ובגודל אמיתי. קובץ נוסף מכיל את הבסיס: פרופיל מקווים אופקיים ואנכיים בלבד, עם היציאות.</span></div></div>
 </div>
 """
 
@@ -220,7 +220,7 @@ if go:
                                float(cut_pct) if cut == "pick" else None)
             read = lambda p: open(p, "rb").read()
             st.session_state.result = dict(
-                name=os.path.basename(files["zip"]), zip=read(files["zip"]), head=read(files["shell"]),
+                name=os.path.basename(files["zip"]), zip=read(files["zip"]), head=read(files["shell"]), base=read(files["base"]),
                 views=read(files["views"]), check=read(files["check"]), glb=read(files["glb"]),
                 stats=(len(d.exits), len(d.cells), len(d.tris), time.time() - t0),
                 notes=[he(n) for n in d.notes])
@@ -252,6 +252,12 @@ with results.container(border=True):
                         'בוחרים את הקובץ, לוחצים <bdi>Options</bdi> ומגדירים '
                         '<bdi dir="ltr">Units = Centimeters</bdi>. מקבלים רק את הראש המפושט, צבוע ובגודל האמיתי.</div>',
                         unsafe_allow_html=True)
+        if res.get("base"):
+            st.download_button("⬇ הורדת הבסיס – פרופיל ויציאות", res["base"],
+                               file_name=res["name"].replace("_camp_draft.zip", "_base.3ds"),
+                               mime="application/octet-stream", use_container_width=True)
+            st.markdown('<div class="note">הבסיס: קו מתאר, ובתוכו רק קווים אופקיים ואנכיים, וכל יציאה יושבת על קו. '
+                        'מייבאים אותו באותה צורה, והוא נופל בדיוק במקום של הראש.</div>', unsafe_allow_html=True)
         st.download_button("⬇ הורדת כל הקבצים (‎.zip‎)", res["zip"], file_name=res["name"],
                            mime="application/zip", use_container_width=True)
         st.image(res["views"], caption="4 מבטים (קדימה, צד, 3/4, אחורה) ומפת היציאות",
