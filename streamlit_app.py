@@ -244,11 +244,12 @@ with results.container(border=True):
         for n in res["notes"]:
             st.info(n)
         if res.get("combined"):
-            st.download_button("⬇ קובץ ‎.3ds‎ אחד ל־SketchUp (המודל + הטיוטה)", res["combined"],
+            st.download_button("⬇ הורדת קובץ אחד לייבוא – המודל והטיוטה יחד", res["combined"],
                                file_name=res["name"].replace(".zip", ".3ds"), mime="application/octet-stream",
                                type="primary", use_container_width=True)
-            st.markdown('<div class="note">ב־SketchUp: ‏File ‏&gt; Import, בוחרים את הקובץ, לוחצים Options '
-                        'ומגדירים Units = Centimeters. המודל יופיע באפור שקוף והטיוטה בכתום.</div>',
+            st.markdown('<div class="note">ב־<bdi>SketchUp</bdi> בוחרים <bdi dir="ltr">File &gt; Import</bdi>, '
+                        'בוחרים את הקובץ, לוחצים <bdi>Options</bdi> ומגדירים '
+                        '<bdi dir="ltr">Units = Centimeters</bdi>. המודל יופיע באפור שקוף והטיוטה בכתום.</div>',
                         unsafe_allow_html=True)
         st.download_button("⬇ הורדת כל הקבצים (‎.zip‎)", res["zip"], file_name=res["name"],
                            mime="application/zip", use_container_width=True)
