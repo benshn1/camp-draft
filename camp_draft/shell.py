@@ -11,6 +11,7 @@ import trimesh
 from shapely.geometry import Polygon
 
 from . import general, human
+from .base import Base, on_a_line
 from .surface import Surface
 
 MIN_GAP = 6.0  # cm: two parallel beams can not be closer
@@ -33,7 +34,8 @@ class Draft:
     palette: list           # [(name, (r, g, b))]
     cells: list
     exits: list             # (y, z, x)
-    profile: list           # (y1, z1, y2, z2)
+    profile: list           # (y1, z1, y2, z2): the contour, then only horizontals and verticals
+    contour: int = 0        # how many of the profile lines are the contour
     kind: str = "other"
     notes: list = field(default_factory=list)
 
@@ -60,6 +62,25 @@ def _edges(T):
 
 def close_bottom(P, T, V, M, ring):
     """flat plate under the head from the lowest row (front seam -> back seam)"""
+    # the middle of the plate goes as low as its lowest corners, so it is inside the profile
+    yz = P[ring][:, 1:]
+    a, b = yz[0], yz[-1]
+    low = []
+    if abs(b[0] - a[0]) > 1:
+        hull = shapely.MultiPoint(yz).convex_hull
+        c = np.round(np.array(hull.exterior.coords[:-1])) if hull.geom_type == "Polygon" else yz[:0]
+        t = (c[:, 0] - a[0]) / (b[0] - a[0]) if len(c) else c
+        low = [p for p, u in zip(c, t) if 0.02 < u < 0.98 and p[1] < a[1] + u * (b[1] - a[1]) - 1.5]
+        low = sorted(low, key=lambda p: abs(p[0] - b[0]))
+        keep = []
+        for p in low:  # corners closer together than a beam become one
+            if all(np.hypot(*(p - q)) >= 2 * MIN_GAP for q in keep + [a, b]):
+                keep.append(p)
+        low = keep
+    if low:
+        n = len(P)
+        P = np.vstack([P, [[0.0, p[0], p[1]] for p in low]])
+        ring = list(ring) + list(range(n, n + len(low)))
     poly = Polygon([(P[i][0], P[i][1]) for i in ring])
     new = []
     if poly.is_valid and poly.area > 1:
@@ -81,6 +102,7 @@ def close_bottom(P, T, V, M, ring):
         V.append(0)
         near = [M[e[frozenset((t[k], t[(k + 1) % 3]))][0][0]] for k in range(3) if frozenset((t[k], t[(k + 1) % 3])) in e]
         M.append(max(set(near), key=near.count) if near else M[0])
+    return P
 
 
 def straighten(P, fixed_z=False, reach_y=3.0):
@@ -202,7 +224,9 @@ def check(d):
         part[r(a)] = r(b); part[r(b)] = r(c)
     seen = {e for e, u in E.items() if any(d.tris[t][3] >> k & 1 for t, k in u)}
     L = np.array([np.linalg.norm(P[a] - P[b]) for a, b in map(tuple, seen)])
-    return dict(open=sum(1 for e, u in E.items() if len(u) != 2 and not all(P[i][0] == 0 for i in e)),
+    inner = d.profile[d.contour:]
+    return dict(slanted=sum(a != c and b != e for a, b, c, e in inner), inner=len(inner),
+                loose=sum(not on_a_line((y, z), d.profile[:d.contour], inner) for y, z, x in d.exits), open=sum(1 for e, u in E.items() if len(u) != 2 and not all(P[i][0] == 0 for i in e)),
                 seam=sum(1 for e, u in E.items() if len(u) == 2 and all(P[i][0] == 0 for i in e)),
                 parts=len({r(i) for i in part}), flat=int(sum(np.linalg.norm(_normal(P, f)) < 4 for f in T)),
                 short=int((L < MIN_GAP).sum()), shortest=float(L.min()), lines=len(L),
@@ -247,7 +271,7 @@ def build_draft(V, F, st=None, skin=None, notes=None):
         g.level()
         P2, T, vis, mat, bottom = g.result()
         T, vis, mat = T.tolist(), vis.tolist(), mat.tolist()
-        close_bottom(P2, T, vis, mat, bottom)
+        P2 = close_bottom(P2, T, vis, mat, bottom)
         if g.pal is None:
             one = tuple(int(v) for v in rgb.mean(0)) if rgb is not None and np.ptp(rgb.mean(0)) > 12 else SHELL_RGB
             pal = [("shell", one)]
@@ -264,9 +288,9 @@ def build_draft(V, F, st=None, skin=None, notes=None):
     P2 = P2[used] + 0.0
     T = [[new[i] for i in f] for f in T]
     cells = [([new[i] for i in r], m) for r, m in cells]
-    seen = sorted({tuple(sorted((f[k], f[(k + 1) % 3]))) for f, v in zip(T, vis) for k in range(3) if v >> k & 1})
-    prof = sorted({tuple(int(v) for v in (*P2[a][1:], *P2[b][1:])) for a, b in seen if (P2[a][1:] != P2[b][1:]).any()})
+    edge, inner = Base(P2, T).build()
+    prof = [tuple(round(float(v), 1) for v in l) for l in edge + inner]
     exits = sorted({(int(p[1]), int(p[2])): int(p[0]) for p in sorted(P2.tolist()) if p[0] > 0}.items())
     d = Draft(raw_section=mid_section(V, F, st.side), pts=P2, tris=[(*f, v) for f, v in zip(T, vis)], mats=mat,
-              palette=pal, cells=cells, exits=[(y, z, x) for (y, z), x in exits], profile=prof, kind=kind, notes=notes)
+              palette=pal, cells=cells, exits=[(y, z, x) for (y, z), x in exits], profile=prof, contour=len(edge), kind=kind, notes=notes)
     return d

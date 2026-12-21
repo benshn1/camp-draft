@@ -19,7 +19,7 @@ s.split('|').each{|ps|name,mir,pts,tris,lines,cols=ps.split('~',-1)
   f.material=mm[mi];f.back_material=mm[mi];rescue;end}
  e.grep(Sketchup::Edge).each{|g|a=ix[g.start.position.to_a.map{|c|c.to_cm.round}];b=ix[g.end.position.to_a.map{|c|c.to_cm.round}];g.hidden=true if a&&b&&!vis[[a,b].sort]}
  if lines&&lines.size>0;gl=e.add_group;gl.name='Profiles + exits'
-  lines.split(';').each{|q|v=q.split(',').map(&:to_i);gl.entities.add_line(Geom::Point3d.new(v[0].cm,v[1].cm,v[2].cm),Geom::Point3d.new(v[3].cm,v[4].cm,v[5].cm)) rescue nil};end
+  lines.split(';').each{|q|v=q.split(',').map(&:to_f);gl.entities.add_line(Geom::Point3d.new(v[0].cm,v[1].cm,v[2].cm),Geom::Point3d.new(v[3].cm,v[4].cm,v[5].cm)) rescue nil};end
  fig.entities.add_instance(d,place);fig.entities.add_instance(d,place*Geom::Transformation.scaling(-1,1,1)) if mir=='1'}
 # the model itself (reference_mesh.txt: x,y,z;...~a,b,c;...), see-through, on its own layer
 ref=File.join(dir,'reference_mesh.txt')

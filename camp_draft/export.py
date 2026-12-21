@@ -10,7 +10,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.collections import LineCollection
 import numpy as np
+import shapely
 import trimesh
+from shapely.geometry import LineString
+from shapely.ops import polygonize
 
 from .write3ds import VIS_AB, VIS_BC, VIS_CA, write_3ds
 
@@ -61,12 +64,40 @@ def _shell_objects(d):
             dict(name="HEAD_L", V=d.pts * [-1, 1, 1], F=T[:, [0, 2, 1]], flags=back, mat=names)]
 
 
+def write_base_3ds(path, d):
+    """what is built first: the flat profile (its lines are the borders of flat faces) and
+    the exits, as 1 cm wide strips straight out to both sides"""
+    g = shapely.unary_union([LineString([(a, b), (c, e)]) for a, b, c, e in d.profile])
+    V, F, fl, ids = [], [], [], {}
+
+    def vid(p):
+        k = (0.0, round(p[0], 1), round(p[1], 1))
+        if k not in ids:
+            ids[k] = len(V); V.append(k)
+        return ids[k]
+    for c in polygonize(g):
+        ring = {frozenset((vid(a), vid(b))) for a, b in zip(c.exterior.coords[:-1], c.exterior.coords[1:])}
+        for t in shapely.constrained_delaunay_triangles(c).geoms:
+            a, b, e = [vid(p) for p in t.exterior.coords[:-1]]
+            F.append((a, b, e))
+            fl.append(sum(bit for bit, q in ((VIS_AB, (a, b)), (VIS_BC, (b, e)), (VIS_CA, (e, a))) if frozenset(q) in ring))
+    objs = [dict(name="PROFILE", V=np.array(V), F=np.array(F), flags=np.array(fl), mat="Profile")]
+    EV, EF, ef = [], [], []
+    for y, z, x in d.exits:
+        n = len(EV)
+        EV += [(-x, y, z - .5), (x, y, z - .5), (x, y, z + .5), (-x, y, z + .5)]
+        EF += [(n, n + 1, n + 2), (n, n + 2, n + 3)]
+        ef += [VIS_AB | VIS_BC, VIS_BC | VIS_CA]
+    objs.append(dict(name="EXITS", V=np.array(EV, float), F=np.array(EF), flags=np.array(ef), mat="Exits"))
+    write_3ds(path, objs, {"Profile": (222, 196, 150), "Exits": (47, 125, 74)})
+
+
 def write_payload(path, d):
     pts = ";".join("%d,%d,%d" % tuple(int(round(c)) for c in p) for p in d.pts)
     tris = ";".join("%d,%d,%d,%d,%d" % (*t[:3], m, t[3]) for t, m in zip(d.tris, d.mats))
     lines = [(0, y1, z1, 0, y2, z2) for y1, z1, y2, z2 in d.profile]
     lines += [(0, y, z, x, y, z) for y, z, x in d.exits]
-    ls = ";".join(",".join(str(int(v)) for v in l) for l in lines)
+    ls = ";".join(",".join("%g" % v for v in l) for l in lines)
     with open(path, "w") as fh:
         fh.write("Camp draft half~1~%s~%s~%s~%s" % (pts, tris, ls, ";".join("%s,%d,%d,%d" % (n, *c) for n, c in d.palette)))
 
@@ -177,8 +208,9 @@ def views_and_exits(path, d):
     raw = d.raw_section
     ax.add_collection(LineCollection(raw, colors="#bbbbbb", linewidths=0.6))
     P = d.pts
-    ax.add_collection(LineCollection([[(y1, z1), (y2, z2)] for y1, z1, y2, z2 in d.profile],
-                                     colors="k", linewidths=0.8))
+    seg = [[(y1, z1), (y2, z2)] for y1, z1, y2, z2 in d.profile]
+    ax.add_collection(LineCollection(seg[d.contour:], colors="k", linewidths=0.9))
+    ax.add_collection(LineCollection(seg[:d.contour], colors="k", linewidths=2.2))
     if d.exits:
         E = np.array(d.exits, dtype=float)
         sc = ax.scatter(E[:, 0], E[:, 1], c=E[:, 2], cmap="viridis", s=18, zorder=3)
@@ -217,6 +249,8 @@ HOWTO = """Camp Draft - what is in this folder
 head.3ds              THE RESULT: the finished simplified head, colored, closed, in
                       real size. In SketchUp: File > Import, click Options, set Units
                       to Centimeters, and import.
+base.3ds              What you build first: the profile (contour + only horizontal and
+                      vertical lines) and the exits. Same place and size as the head.
 IMPORT_THIS_model_and_draft.3ds
                       The same head together with the see-through model.
 views_and_exits.png   Front, side, 3/4, back + the exits map (exit lengths in cm).
@@ -276,6 +310,7 @@ def export_all(out_dir, V, F, d):
     write_3ds(p("reference_model.3ds"), [dict(name="REF", V=V, F=F, mat="Reference")],
               {"Reference": REF_RGB})
     write_shell_3ds(p("head.3ds"), d)
+    write_base_3ds(p("base.3ds"), d)
     write_combined_3ds(p(COMBINED), V, F, d)
     write_payload(p("draft_payload.txt"), d)
     write_reference_mesh(p("reference_mesh.txt"), V, F)
@@ -291,5 +326,5 @@ def export_all(out_dir, V, F, d):
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for n in sorted(os.listdir(out_dir)):
             z.write(p(n), n)
-    return dict(zip=zpath, combined=p(COMBINED), shell=p("head.3ds"), glb=os.path.abspath(glb), views=p("views_and_exits.png"),
+    return dict(zip=zpath, combined=p(COMBINED), base=p("base.3ds"), shell=p("head.3ds"), glb=os.path.abspath(glb), views=p("views_and_exits.png"),
                 check=p("reference_check.png"))
