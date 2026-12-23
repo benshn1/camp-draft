@@ -123,6 +123,55 @@ st.markdown("""
 </div></div>
 """ % logo_html, unsafe_allow_html=True)
 
+# --- the tab at the top left: a click slides a page down, another click (tab, X or outside) closes it ---
+HOW_HTML = """
+<style>
+[data-testid="stHeader"] { pointer-events: none; }
+[data-testid="stHeader"] button, [data-testid="stHeader"] a { pointer-events: auto; }
+.how { position: relative; z-index: 1000; font-family: 'Heebo', sans-serif; }
+.how summary { list-style: none; }
+.how summary::-webkit-details-marker { display: none; }
+.how .tab { position: fixed; top: 0; left: 22px; z-index: 3; cursor: pointer; direction: rtl; display: flex; gap: 10px;
+  align-items: center; background: #FFFFFF; color: #1F2937; font-weight: 700; font-size: .98rem; line-height: 1.3;
+  padding: 11px 18px 12px; border-radius: 0 0 14px 14px; box-shadow: 0 6px 20px rgba(0, 0, 0, .28); }
+.how .tab:hover { color: #2F7D4A; }
+.how summary:focus-visible .tab { outline: 3px solid #8FC7A3; }
+.how .tab i { font-style: normal; color: #2F7D4A; font-size: .9rem; }
+.how .tab .x { display: none; }
+.how details[open] .tab { background: #2F7D4A; color: #FFFFFF; }
+.how details[open] .tab .x { display: inline; color: #FFFFFF; }
+.how details[open] .tab .v { display: none; }
+.how details[open] summary::before { content: ""; position: fixed; inset: 0; z-index: 1; background: rgba(10, 25, 17, .55); }
+.how .sheet { position: fixed; top: 0; left: 0; right: 0; z-index: 2; margin: 0 auto; width: min(860px, 100%);
+  max-height: 88vh; overflow-y: auto; box-sizing: border-box; direction: rtl; text-align: right; background: #FFFFFF;
+  border-radius: 0 0 22px 22px; padding: 78px 46px 40px; box-shadow: 0 18px 50px rgba(0, 0, 0, .45);
+  animation: slidedown .45s cubic-bezier(.2, .8, .25, 1); }
+@keyframes slidedown { from { transform: translateY(-100%); } to { transform: none; } }
+.how .sheet .t { color: #111827; font-size: 1.9rem; font-weight: 800; line-height: 1.25; }
+.how .sheet .s { color: #2F7D4A; font-size: 1.3rem; font-weight: 700; margin: 26px 0 8px; }
+.how .sheet .p { color: #374151; font-size: 1.06rem; line-height: 1.75; margin: 0 0 12px; }
+.how .sheet b { color: #111827; font-weight: 700; }
+@media (max-width: 900px) { .block-container { padding-top: 4rem; } }
+@media (max-width: 600px) { .how .tab { left: 12px; font-size: .92rem; } .how .sheet { padding: 66px 22px 28px; }
+  .how .sheet .t { font-size: 1.5rem; } }
+@media (prefers-reduced-motion: reduce) { .how .sheet { animation: none; } }
+</style>
+<div class="how"><details>
+<summary><span class="tab"><span>איך האתר עובד + בעיות</span><i class="v">▼</i><i class="x">✕</i></span></summary>
+<div class="sheet">
+<div class="t">איך האתר עובד + בעיות</div>
+<div class="s">איך האתר עובד</div>
+<div class="p">מטרת האתר היא לקבל קובץ <bdi>USDZ</bdi>, להמיר אותו ל־<bdi>3ds</bdi> ובסוף לפשט אותו בסקצ'אפ לפי הצורך במפעלים (ליצור פרופיל, יציאות, מעטפת וכו').</div>
+<div class="p">אימנו את ה־<bdi>AI</bdi> לבנות פרופיל תקין, מפת יציאות, ומעטפת בעזרת המצגת משנה שעברה והמון מבנים מוכנים שנשלחו אליו שיקח כדוגמה. לאחר שלמד המרתי את כל מה שהוא למד לקוד או מין הוראות הפעלה בעזרת <bdi>Claude code</bdi>. האתר לא משתמש ב־<bdi>AI</bdi> ומסתמך אך ורק על ההוראות שכתובות בקוד שלו ולכן כרגע מתקשה בסוגים מסויימים של ראשים.</div>
+<div class="p">ככל שהזמן יעבור ככה אמשיך לעדכן ולשפר אותו כמה שיותר.</div>
+<div class="s">דגשים להפעלה</div>
+<div class="p"><b>המודל שמורידים הוא ללא פרופיל ויציאות.</b> לאחר יצירת ראש האופציה הראשונה תהיה להוריד את הראש הסופי - מעטפת חלולה. האופציה השניה תוריד בנוסף אליה פרופיל ומפת יציאות ונכון לעכשיו הם לא חלק מהמודל.</div>
+<div class="p">את גובה הראש אפשר לשנות בעזרת <bdi dir="ltr">+-</bdi> או לכתוב את המספר בתיבה. האופציות לכיוון וחיתוך וגודל התאים לא רלוונטיות.</div>
+</div>
+</details></div>
+"""
+st.markdown(HOW_HTML, unsafe_allow_html=True)
+
 STEPS_HTML = """
 <div class="steps">
   <div class="step"><div class="num">1</div><div><b>הכנה</b><span>המודל מסתובב כשהפנים קדימה, הגוף נחתך מתחת לסנטר, והראש מקבל את הגובה שבחרתם.</span></div></div>
