@@ -1,8 +1,10 @@
 """Camp Draft – web page (Streamlit, Hebrew). Run locally with `streamlit run streamlit_app.py`,
 or host free on Streamlit Community Cloud (see README.md)."""
 import base64
+import importlib
 import os
 import re
+import sys
 import tempfile
 import time
 import traceback
@@ -10,7 +12,24 @@ import traceback
 import streamlit as st
 import streamlit.components.v1 as components
 
-from camp_draft import Settings, run
+
+
+def fresh_engine():
+    """The server keeps the engine in memory after an update: when its files change, load them again."""
+    d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "camp_draft")
+    stamp = sorted((e.name, e.stat().st_mtime_ns, e.stat().st_size) for e in os.scandir(d)
+                   if e.name.endswith((".py", ".json", ".rb")))
+    if getattr(sys.modules.get("camp_draft"), "stamp", None) != stamp:
+        for m in [m for m in sys.modules if m.split(".")[0] == "camp_draft"]:
+            sys.modules.pop(m, None)
+        importlib.invalidate_caches()
+    import camp_draft
+    camp_draft.stamp = stamp
+    return camp_draft
+
+
+engine = fresh_engine()
+Settings, run = engine.Settings, engine.run
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXTS = ["usdz", "usd", "usda", "usdc", "glb", "gltf", "obj", "stl", "ply"]
