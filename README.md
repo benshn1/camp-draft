@@ -14,10 +14,12 @@ Upload a reference model (USDZ, or GLB / OBJ / STL / PLY) and get:
 ## How it works
 1. `load_model.py`: reads the model with its colors, finds its middle, turns the face forward and cuts everything under the chin.
 2. `surface.py`: measures how far the surface is, and which color it has, in every direction of one half. The colors are grouped into a few flat zones.
-3. `human.py` (a human nose was found): the proven human half in `human_half.json` (straight columns, eyes, brow, nose wedge, lips, jaw, big skull cells) is bent until its proportions and colors match the model.
-4. `general.py` (masks, skulls, hoods, animals): even columns and rows around the head, small cells at the face and big ones behind. The nodes then slide along the surface until the flat cells fit it and follow its edges and colors.
-5. `shell.py`: shared straight lines, no short beams, flat closed bottom, one connected shell. `check()` counts open edges, loose parts and short lines.
-6. `base.py`: the profile. The contour may slope; inside it there are only horizontal and vertical lines, at least 6 cm apart, and every exit sits on a line.
+3. A human face: `human.py` recognizes it by its nose, `features.py` finds the eyes, brows, nose, mouth, jaw, hairline and ears of this very model, and `face.py` gives each of them its own row and builds the net along their edges. If the face cannot be read, it is built like a mask and a note says so.
+4. `general.py` (masks, skulls, hoods, animals): every row is one exact height, so its exits start on one horizontal line and their tips are joined by one. The rows sit where the face needs them; the columns bend along eyes, mouth, colors and the edge of a hood. In a model of one color the eyes, mouth and nose hole are found as hollows and get their own color, and a face inside a hood becomes a mask. Even squares come last. A mask inside a hood is read by `plates.py`: it finds the edges of the brow, nose, cheek, lip and chin plates and builds each of them from a few large flat cells.
+5. `relief.py`: depth. Eyes lie inside the head and the surface slopes in to them; hair, beards and helmets stand in front of the skin with a real ledge; brows, lips and the rims of a mask stand out a little.
+6. `shell.py`: shared straight lines, no short beams, flat closed bottom, one connected shell. `check()` counts open edges, loose parts and short lines.
+7. `base.py`: the profile. Inside the contour there are only horizontal and vertical lines. A row runs as far as there are exits on it and ends at a vertical, after at least two of them; only a few rows, about 30 cm apart, go on to the back of the head, where there are no details. Every corner of the contour is the end of such a line, so nothing hangs in the air.
+8. `net.py`: joins the tip of every exit to the tip above it, below it and on both sides, and removes slanted beams nobody needs. `check()` reports `joined` (share of tips with all four) and `alone` (tips that still miss one, usually under a brow or a nostril). No cell has more than four sides.
 
 What it does **not** do: horns, crowns, thin parts that stick out, or whole bodies. Those are hand work, or Claude with the skill.
 

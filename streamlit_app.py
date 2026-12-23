@@ -280,7 +280,7 @@ with results.container(border=True):
             st.download_button("⬇ הורדת הבסיס – פרופיל ויציאות", res["base"],
                                file_name=res["name"].replace("_camp_draft.zip", "_base.3ds"),
                                mime="application/octet-stream", use_container_width=True)
-            st.markdown('<div class="note">הבסיס: קו מתאר, ובתוכו רק קווים אופקיים ואנכיים, וכל יציאה יושבת על קו. '
+            st.markdown('<div class="note">הבסיס: קו מתאר, ובתוכו רק קווים אופקיים ואנכיים, וכל יציאה יושבת על קו. קצות היציאות מתחברים זה לזה למעלה, למטה ולצדדים. '
                         'מייבאים אותו באותה צורה, והוא נופל בדיוק במקום של הראש.</div>', unsafe_allow_html=True)
         st.download_button("⬇ הורדת כל הקבצים (‎.zip‎)", res["zip"], file_name=res["name"],
                            mime="application/zip", use_container_width=True)
