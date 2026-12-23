@@ -1,14 +1,21 @@
-"""The base that is built first: the contour of the middle plane, filled with ONLY horizontal
-and vertical lines (partial lines allowed), and exits that all start on one of those lines.
+"""The base that is built first: the profile on the middle plane.
 
-The shell is already finished here. Its nodes only shift a little, along the surface, so that
-every exit sits on a line; the shape of the head stays the same."""
+* Every row of exits is one horizontal line. It runs as far as there are exits on it and ends at an
+  upright line, after at least two of them; only a few rows go from the face to the back of the
+  head, where there are no details. A few upright lines run from bottom to top.
+* The outline is only a connector between the ends of those lines: each of its corners is the end
+  of a horizontal or an upright line, and an upright never ends in the middle of a slanted piece.
+  So behind every slanted piece there is a right-angled triangle, or a four-sided piece between
+  two parallel lines, and nothing hangs in the air.
+
+The shell is already finished here. Only corners of the outline shift a little to the front or
+the back, until the uprights end at them; an exit moves only when it would just stick out."""
 import numpy as np
-from shapely.geometry import LineString, Point, Polygon
+from shapely.geometry import LineString, MultiLineString, Point, Polygon
 
-GAP = 6      # cm between parallel lines that run next to each other
-REACH = 3.0  # cm a node may shift to get onto a line
-SINK = 1.3   # cm it may leave the old surface by doing so
+GAP = 6             # cm between parallel lines
+NEAR, FAR = 18, 46  # cm between uprights
+MOVE = 16           # cm a corner of the outline may shift
 
 
 def contour(P, T):
@@ -45,218 +52,230 @@ def contour(P, T):
     return best
 
 
-def normals(P, T):
-    N = np.zeros_like(P)
-    for a, b, c in T:
-        v = np.cross(P[b] - P[a], P[c] - P[a])
-        N[[a, b, c]] += v
-    return N / (np.linalg.norm(N, axis=1, keepdims=True) + 1e-9)
-
-
 class Base:
     def __init__(self, P, T):
         self.P, self.T = P, T
         self.ring = contour(P, T)
-        poly = Polygon(P[self.ring][:, 1:])
-        if not poly.is_valid:
-            poly = max(getattr(poly.buffer(0), "geoms", [poly.buffer(0)]), key=lambda g: g.area)
-        self.poly = poly
-        self.y0, self.z0, self.y1, self.z1 = poly.bounds
-        self.N = normals(P, T)
-        self.lines = {"v": [], "h": []}  # [position, from, to]
+        self.y = P[self.ring, 1].astype(float)
+        self.z = P[self.ring, 2].astype(float)
+        self.low, self.high = self.z.min(), self.z.max()
+        self.k = (self.high - self.low) / 223.0  # everything grows with the head
+        self.gap = GAP * min(1.0, self.k)
+        self.move, self.bend = MOVE * self.k, 0.5
+        self.old = LineString([*zip(self.y, self.z), (self.y[0], self.z[0])])
+        # triangles at every corner of the outline, to see that none of them folds over
+        used = {int(i) for f in T for i in f if P[i][0] > 0}
+        self.row = [np.array([P[i][1] for i in used if P[i][2] == z] or [np.nan]) for z in self.z]
+        # where the rows of the face end: an upright right behind them lets them stop there
+        back = {z for y, z in zip(self.y, self.z) if y > (self.y.min() + self.y.max()) / 2}
+        rows = {}
+        for i in used:
+            if P[i][2] not in back:
+                rows[P[i][2]] = max(rows.get(P[i][2], 0), P[i][1])
+        self.ends = np.array(list(rows.values()) or [np.nan])
+        self.at = [[f for f in T if i in f] for i in self.ring]
 
-    # a line at p through the inside of the contour, in the part that holds the point q
-    def chord(self, kind, p, q):
-        a, b = (self.z0 - 9, self.z1 + 9) if kind == "v" else (self.y0 - 9, self.y1 + 9)
-        l = LineString([(p, a), (p, b)] if kind == "v" else [(a, p), (b, p)]).intersection(self.poly)
-        k = 1 if kind == "v" else 0
-        parts = [sorted((g.coords[0][k], g.coords[-1][k])) for g in getattr(l, "geoms", [l]) if g.geom_type == "LineString" and g.length > 2]
-        if not parts:
+    def hit(self, ys, y):
+        """slanted pieces of the outline that an upright at y meets between their two ends"""
+        a, b = ys, np.roll(ys, -1)
+        return [int(k) for k in np.where((np.minimum(a, b) < y - .01) & (np.maximum(a, b) > y + .01) & (self.z != np.roll(self.z, -1)))[0]]
+
+    def beside(self, ys, y):
+        """does the upright run right beside an upright piece of the outline?"""
+        a, b = ys, np.roll(ys, -1)
+        return bool(np.any((a == b) & (np.abs(a - y) > .01) & (np.abs(a - y) < self.gap) & (np.abs(self.z - np.roll(self.z, -1)) > 1)))
+
+    def loss(self, ys, k, y):
+        """how much the outline changes when corner k moves to y; None when the shell would fold"""
+        d = abs(y - self.P[self.ring[k]][1])
+        if d > self.move:
             return None
-        return min(parts, key=lambda s: max(s[0] - q, q - s[1], 0))
+        i, P = self.ring[k], self.P
+        for f in self.at[k]:
+            q = P[list(f)].astype(float)
+            n0 = np.cross(q[1] - q[0], q[2] - q[0])
+            q[list(f).index(i), 1] = y
+            n1 = np.cross(q[1] - q[0], q[2] - q[0])
+            if n1 @ n0 < self.bend * np.linalg.norm(n0) * np.linalg.norm(n1) or np.linalg.norm(n1) < 12 * min(1, self.k):
+                return None
+        new = ys.copy()
+        new[k] = y
+        r = [(k - 1) % len(ys), k, (k + 1) % len(ys)]
+        line = LineString([(new[j], self.z[j]) for j in r])
+        if line.length < 1 or min(np.hypot(new[r[1]] - new[j], self.z[r[1]] - self.z[j]) for j in (r[0], r[2])) < 4 * min(1, self.k):
+            return None
+        # no exit of this row may be left outside, on a beam in the air
+        y0, e = self.y[k], self.row[k]
+        out = 0.0
+        if np.isfinite(e).all():
+            if y0 >= np.max(e) - 1:
+                out = max(0.0, np.max(e) - y)
+            elif y0 <= np.min(e) + 1:
+                out = max(0.0, y - np.min(e))
+        if out > 8 * self.k:
+            return None
+        return 3 * out ** 2 + self.old.distance(Point(y, self.z[k])) ** 2 + line.distance(Point(P[i][1], self.z[k])) ** 2 + 0.02 * d
 
-    def free(self, kind, p, lo, hi, skip=None):
-        return all(l is skip or abs(l[0] - p) >= GAP or l[1] >= hi - 1 or l[2] <= lo + 1 for l in self.lines[kind])
+    def place(self, ys, done, y):
+        """every way to let an upright at y end at corners of the outline: (corners, cost)"""
+        out, todo = [], [(ys, 0.0, frozenset())]
+        while todo:
+            q, c, moved = todo.pop()
+            bad = self.hit(q, y)
+            if not bad:
+                if not self.beside(q, y) and not any(self.hit(q, v) or self.beside(q, v) for v in done):
+                    out.append((q, c))
+                continue
+            if len(moved) >= 6:
+                continue
+            for k in (bad[0], (bad[0] + 1) % len(q)):
+                if k in moved or any(abs(q[k] - v) < .01 for v in done):
+                    continue
+                e = self.loss(q, k, y)
+                if e is not None:
+                    n = q.copy()
+                    n[k] = y
+                    todo.append((n, c + e, moved | {k}))
+        return sorted(out, key=lambda t: t[1])[:3]
 
-    def cost(self, i, kind, p):
-        """how much the shell changes when node i moves onto the line"""
-        ax = 1 if kind == "v" else 2
-        d = abs(self.P[i][ax] - p)
-        return d, d * abs(self.N[i][ax])
+    def uprights(self):
+        """first with small shifts of the outline; when that is not possible, with larger ones"""
+        for move, bend, far, tight in ((MOVE, .5, FAR, True), (24, .3, FAR + 8, True), (34, .1, 70, True), (34, .1, 90, False)):
+            self.move, self.bend = move * self.k, bend
+            v, ys = self.search(NEAR * self.k, far * self.k, tight)
+            if v and Polygon(list(zip(ys, self.z))).is_valid:
+                return v, ys
+        return (), self.y
 
-    def fits(self, i, kind, p):
-        d, s = self.cost(i, kind, p)
-        return d <= REACH and s <= SINK
+    def search(self, NEAR, FAR, tight):
+        """from the face to the back, 18 to 46 cm apart, with the least change of the outline"""
+        y0, y1 = self.y.min(), self.y.max()
+        tops = [k for k in range(len(self.y)) if self.z[k] in (self.low, self.high)]
+        lone = [k for k in tops if self.z[k - 1] != self.z[k] and self.z[(k + 1) % len(self.y)] != self.z[k]]
+        states, best = [(0.0, (), self.y)], []
+        while states:
+            nxt = []
+            for c, v, ys in states:
+                last = v[-1] if v else None
+                if last is not None and (y1 - last <= FAR or not tight) and (not tight or len(v) > 1) and all(any(abs(ys[k] - u) < .01 for u in v) for k in lone):
+                    best.append((c, v, ys))
+                lo, hi = (y0 + 8 * self.k, y0 + (32 if tight else 90) * self.k) if last is None else (last + NEAR, last + FAR)
+                for y in np.arange(np.ceil(lo), min(hi, y1 - self.gap) + .5):
+                    over = self.ends[(self.ends > (last if last is not None else -1) + .6) & (self.ends <= y + .6)]
+                    run = 0.1 * np.sum(y - over) / self.k if last is not None else 0.0
+                    for q, e in self.place(ys, v, y):
+                        e += run
+                        gap = 0 if last is None else y - last
+                        nxt.append((c + e + (0.02 * (gap / self.k - 30) ** 2 if gap else 0), v + (float(y),), q))
+            nxt.sort(key=lambda t: t[0])
+            seen, states = {}, []
+            for q in nxt:  # a few of the best for every place of the last upright
+                n = seen.get(q[1][-1], 0)
+                if n < 4 and len(states) < 90:
+                    seen[q[1][-1]] = n + 1
+                    states.append(q)
+        if not best:
+            return (), self.y
+        c, v, ys = min(best, key=lambda t: t[0] + (0 if tight else 400 * (y1 - t[1][-1]) / FAR))
+        return v, ys
 
-    def hugs(self, kind, p, lo, hi):
-        """does the line run right beside a straight piece of the contour?"""
-        k = 0 if kind == 'v' else 1
-        c = list(self.poly.exterior.coords)
-        for a, b in zip(c[:-1], c[1:]):
-            if a[k] == b[k] and abs(a[k] - p) < GAP:
-                if min(hi, max(a[1 - k], b[1 - k])) - max(lo, min(a[1 - k], b[1 - k])) > 1:
-                    return True
-        return False
-
-    # ------------------------------------------------ choosing the lines
-    def verticals(self, ids):
-        """close together at the face, far apart behind it, where most nodes already are"""
-        D = self.y1 - self.y0
-        face = self.y0 + 0.3 * D
-        ys = np.arange(int(np.ceil(self.y0)) + GAP, int(self.y1) - GAP + 1)
-        if not len(ys):
-            return
-        gain = np.array([sum(self.fits(i, "v", y) for i in ids) + 0.01 for y in ys])
-        for k, y in enumerate(ys):
-            t = self.chord('v', float(y), (self.z0 + self.z1) / 2)
-            if t is None or self.hugs('v', y, *t):
-                gain[k] = -30
-        near = lambda y: (8, 15) if y < face else (18, 40)
-        best = {}
-        for k, y in enumerate(ys):  # best chain of lines from front to back
-            lo, hi = near(y)
-            c = [(0.0, None)] if y - self.y0 <= hi else []
-            c += [(best[j][0], j) for j in range(k) if j in best and lo <= y - ys[j] <= hi]
-            if c:
-                g, j = max(c, key=lambda t: t[0])
-                best[k] = (g + gain[k], j)
-        ends = [k for k in best if self.y1 - ys[k] <= 40] or list(best)
-        k = max(ends, key=lambda k: best[k][0])
-        while k is not None:
-            y = float(ys[k])
-            s = self.chord("v", y, (self.z0 + self.z1) / 2)
-            if s:
-                self.lines["v"].append([y, *s])
-            k = best[k][1]
-
-    def horizontals(self, ids):
-        H = self.z1 - self.z0
-        on = {i for i in ids if any(self.fits(i, "v", l[0]) and l[1] - 1 <= self.P[i][2] <= l[2] + 1 for l in self.lines["v"])}
-        left = set(ids)
-        while left:
-            c = []
-            for z in range(int(np.ceil(self.z0)) + GAP, int(self.z1) - GAP + 1):
-                m = [i for i in left if self.fits(i, "h", z)]
-                if m and self.free("h", z, self.y0, self.y1) and not self.hugs("h", z, self.y0, self.y1):
-                    c.append((sum(1.0 if i not in on else 0.6 for i in m) - 0.15 * np.mean([self.cost(i, "h", z)[1] for i in m]), z, m))
-            if not c:
-                break
-            g, z, m = max(c, key=lambda t: t[0])
-            if g < 1.0 and len(self.lines["h"]) >= 6:
-                break
-            y = self.P[m][:, 1]
-            s = self.chord("h", z, float(np.median(y)))
-            left -= set(m)
-            if s:
-                self.lines["h"].append([float(z), *s])
-        # no empty band higher than a tall cell
-        for a, b in zip(*(lambda q: (q[:-1], q[1:]))(sorted([self.z0, self.z1] + [l[0] for l in self.lines["h"]]))):
-            if b - a > 0.2 * H:
-                z = float(round((a + b) / 2)); s = self.chord("h", z, (self.y0 + self.y1) / 2)
-                if s:
-                    self.lines["h"].append([z, *s])
-
-    def settle(self, ids):
-        """every exit onto a line: the nearest one, or a short new one between two others"""
-        off = []
-        for i in ids:
-            y, z = self.P[i][1:]
-            c = []
-            for kind, p, q in (("v", y, z), ("h", z, y)):
-                for l in self.lines[kind]:
-                    d, s = self.cost(i, kind, l[0])
-                    if l[1] - .5 <= q <= l[2] + .5 and d <= REACH:
-                        c.append((s + 0.05 * d, kind, l[0]))
-            good = [t for t in c if t[0] <= SINK]
-            if good:
-                _, kind, p = min(good)
+    def through(self, poly, kind, p):
+        """the whole line at p, from outline to outline"""
+        k = 1 if kind == "v" else 0
+        a, b = poly.bounds[k] - 9, poly.bounds[k + 2] + 9
+        l = LineString([(p, a), (p, b)] if kind == "v" else [(a, p), (b, p)])
+        l = l.intersection(poly)
+        l = MultiLineString([g for g in getattr(l, "geoms", [l]) if g.geom_type == "LineString" and not g.is_empty]).difference(poly.exterior)
+        s = sorted(sorted((g.coords[0][k], g.coords[-1][k])) for g in getattr(l, "geoms", [l]) if g.geom_type == "LineString" and g.length > .5)
+        out = []
+        for a, b in s:
+            if out and a - out[-1][1] < .01:
+                out[-1][1] = b
             else:
-                kind = p = None
-                for k, a, q in (("v", y, z), ("h", z, y)):
-                    s = self.chord(k, a, q)
-                    if s is None or not s[0] - .5 <= q <= s[1] + .5:
-                        continue
-                    o = [l[0] for l in self.lines["h" if k == "v" else "v"] if l[1] - .5 <= a <= l[2] + .5 and s[0] <= l[0] <= s[1]]
-                    lo = max([t for t in o if t <= q + .01] + [s[0]]); hi = min([t for t in o if t > q + .01] + [s[1]])
-                    if self.free(k, a, lo, hi) and hi - lo > 2 and not self.hugs(k, a, lo, hi):
-                        kind, p = k, float(a)
-                        self.lines[k].append([p, lo, hi])
-                        break
-                if kind is None and c:
-                    _, kind, p = min(c)
-                if kind is None:
-                    off.append(i)
-                    continue
-            self.P[i][1 if kind == "v" else 2] = p
-        return off
+                out.append([a, b])
+        return [(p, a, p, b) if kind == "v" else (a, p, b, p) for a, b in out]
 
-    def trim(self, ids):
-        """in areas without exits a line stops at the last crossing it needs"""
-        D, H = self.y1 - self.y0, self.z1 - self.z0
-        for kind in ("h", "v"):
-            other = "v" if kind == "h" else "h"
-            ax, q = (2, 1) if kind == "h" else (1, 2)
-            for l in self.lines[kind]:
-                mine = [self.P[i][q] for i in ids if abs(self.P[i][ax] - l[0]) < .01 and l[1] - .5 <= self.P[i][q] <= l[2] + .5]
-                if not mine:
-                    continue
-                room = 0.22 * (D if kind == "h" else H)
-                x = [o[0] for o in self.lines[other] if o[1] - .01 <= l[0] <= o[2] + .01]
-                lo = [t for t in x if l[1] < t <= min(mine) + .01]
-                hi = [t for t in x if max(mine) - .01 <= t < l[2]]
-                if lo and min(mine) - l[1] > room:
-                    l[1] = max(lo)
-                if hi and l[2] - max(mine) > room:
-                    l[2] = min(hi)
-        # ends that lost the line they stopped at run on to the next one (or the contour)
-        for _ in range(4):
-            for kind in ("h", "v"):
-                other = "v" if kind == "h" else "h"
-                for l in self.lines[kind]:
-                    s = self.chord(kind, l[0], (l[1] + l[2]) / 2)
-                    x = [o[0] for o in self.lines[other] if o[1] - .01 <= l[0] <= o[2] + .01]
-                    l[1] = max([t for t in x + [s[0]] if t <= l[1] + .01], default=s[0])
-                    l[2] = min([t for t in x + [s[1]] if t >= l[2] - .01], default=s[1])
+    def cut(self, lines, z, v, used):
+        """a row goes on as long as it has exits; behind them it ends at the next upright. It always
+        holds on to two uprights, and it runs from side to side when the outline needs its far end."""
+        eps = .6
+        exits = [self.P[i][1] for i in used if self.P[i][2] == z and self.P[i][0] > 0]
+        corner = [self.P[i][1] for i in self.ring if self.P[i][2] == z]
+        out = []
+        for a, _, b, _ in lines:
+            stop = [u for u in v if a - eps < u < b - eps]
+            need = [y for y in exits + corner if a - eps <= y <= b + eps]
+            if not need:
+                continue
+            end = [u for k, u in enumerate(stop) if k >= 1 and u >= max(need) - eps]
+            out.append((a, z, end[0] if end else b, z))
+        return out
 
     def build(self):
-        inside = self.poly.buffer(0.6)
-        every = sorted({int(i) for f in self.T for i in f if self.P[i][0] > 0})
-        ids = [i for i in every if inside.contains(Point(self.P[i][1:]))]
-        self.verticals(ids)
-        self.horizontals(ids)
-        off = self.settle(ids)
-        self.trim([i for i in ids if i not in off])
-        arms = self.arms([i for i in every if i not in ids])
+        v, ys = self.uprights()
+        self.P[self.ring, 1] = ys
+        poly = Polygon(list(zip(ys, self.z)))
+        if not poly.is_valid:
+            poly = max(getattr(poly.buffer(0), "geoms", [poly.buffer(0)]), key=lambda g: g.area)
+        used = {int(i) for f in self.T for i in f}
+        inner = []
+        for z in sorted({float(self.P[i][2]) for i in used} - {self.low, self.high}):
+            inner += self.cut(self.through(poly, "h", z), z, v, used)
+        for y in v:
+            inner += self.through(poly, "v", y)
         edge = [(*self.P[a][1:], *self.P[b][1:]) for a, b in zip(self.ring, self.ring[1:] + self.ring[:1])]
-        inner = [(l[0], l[1], l[0], l[2]) for l in self.lines["v"]] + [(l[1], l[0], l[2], l[0]) for l in self.lines["h"]]
-        return edge, inner + arms
+        # parts that reach past the outline (the edge of a hood): their row simply runs on to the exit
+        near, arms = poly.buffer(0.6), {}
+        for i in used:
+            x, y, z = self.P[i]
+            if x > 0 and not near.contains(Point(y, z)):
+                e = [q for l in inner + edge if l[1] == l[3] == z for q in (l[0], l[2])] or [poly.exterior.interpolate(poly.exterior.project(Point(y, z))).x]
+                a = min(e, key=lambda q: abs(q - y))
+                if abs(a - y) <= 8:  # it only just sticks out: onto the end of its line
+                    self.P[i][1] = a
+                    continue
+                lo, hi = arms.get((z, a), (a, a))
+                arms[z, a] = min(lo, y), max(hi, y)
+        return edge, inner + self.post(arms, used, poly)
 
-    def arms(self, ids):
-        """parts that reach past the contour (the edge of a hood, a cheek guard): the straight
-        line simply runs on, out of the contour, up to the exit"""
-        got = {}
-        for i in ids:
-            y, z = self.P[i][1:]
-            c = []
-            for kind, p, q in (("h", z, y), ("v", y, z)):
-                for t in [l[0] for l in self.lines[kind]] + [float(round(p))]:
-                    if abs(t - p) > REACH:
-                        continue
-                    s = self.chord(kind, t, q)
-                    if s:
-                        a = s[0] if q < s[0] else s[1]
-                        c.append((abs(a - q) + 4 * abs(t - p), kind, t, a, q))
-            if not c:  # diagonal corner: go to the nearest point of the contour, straight in two steps
-                n = self.poly.exterior.interpolate(self.poly.exterior.project(Point(y, z)))
-                got["v", float(y), n.y] = [min(n.y, z), max(n.y, z)]
-                got["h", float(n.y), y] = [min(n.x, y), max(n.x, y)]
-                continue
-            _, kind, t, a, q = min(c)
-            self.P[i][2 if kind == "h" else 1] = t
-            k = (kind, t, a)
-            lo, hi = got.get(k, [a, a])
-            got[k] = [min(lo, q), max(hi, q)]
-        return [(a, p, b, p) if kind == "h" else (p, a, p, b) for (kind, p, _), (a, b) in got.items()]
+    def post(self, arms, used, poly):
+        """rows that reach out in front of the face (to the edge of a hood) end on one upright, so
+        every one of them is held at both ends"""
+        front = sorted((z, a, b) for (z, _), (a, b) in arms.items() if b < (self.y.min() + self.y.max()) / 2)
+        rest = [(a, z, b, z) for (z, _), (a, b) in arms.items() if b >= (self.y.min() + self.y.max()) / 2]
+        if len(front) < 2:
+            return rest + [(a, z, b, z) for z, a, b in front]
+        y = float(np.round(np.median([a for _, a, _ in front])))
+        lo, hi = front[0][0], front[-1][0]
+        c = {self.P[i][2]: self.P[i][1] for i in self.ring if self.P[i][1] < (self.y.min() + self.y.max()) / 2}
+        under, over = max((v for v in c if v < lo), default=None), min((v for v in c if v > hi), default=None)
+        if under is not None and abs(c[under] - y) <= 8 * self.k:  # it can stand on a corner of the outline
+            y, lo = c[under], under
+        if over is not None and abs(c[over] - y) <= (.6 if lo == under else 8 * self.k):
+            y, hi = c[over], over
+        for z, a, b in front:
+            for i in used:
+                p = self.P[i]
+                if p[2] == z and p[0] > 0 and p[1] < b - .6 and abs(p[1] - y) <= 14 * self.k:
+                    p[1] = y
+            rest.append((min([y] + [self.P[i][1] for i in used if self.P[i][2] == z and self.P[i][0] > 0]), z, b, z))
+        return rest + [(y, lo, y, hi)]
+
+
+def held(edge, inner):
+    """the rule of the outline: corners that are not the end of a straight line, and uprights that
+    end in the middle of a slanted piece. Both lists are empty when nothing hangs in the air."""
+    flat = [l for l in list(inner) + list(edge) if l[0] == l[2] or l[1] == l[3]]
+    end = {(round(q[0], 1), round(q[1], 1)) for l in flat for q in (l[:2], l[2:])}
+    air = [p for l in edge for p in (l[:2],) if (round(p[0], 1), round(p[1], 1)) not in end]
+    cut = []
+    for y, a, y2, b in inner:
+        if y == y2:
+            for q in (a, b):
+                for l in edge:
+                    if l[0] != l[2] and l[1] != l[3] and min(l[0], l[2]) + .1 < y < max(l[0], l[2]) - .1 and LineString([l[:2], l[2:]]).distance(Point(y, q)) < .3:
+                        cut.append((y, q))
+    return air, cut
 
 
 def on_a_line(p, edge, inner, tol=0.6):

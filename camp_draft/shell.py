@@ -1,6 +1,6 @@
 """Model surface -> finished half shell: cells, profile and exits.
 
-Two builders make the first shape (human.py bends the proven human half, general.py lays
+Two builders make the first shape (face.py builds a human face, general.py lays
 columns and rows around any other head). This file then makes it buildable: straight shared
 lines, nothing shorter than MIN_GAP, a closed flat bottom, one connected shell."""
 from dataclasses import dataclass, field
@@ -10,8 +10,9 @@ import shapely
 import trimesh
 from shapely.geometry import Polygon
 
-from . import general, human
+from . import face, general, human, relief
 from .base import Base, on_a_line
+from .net import Net, legal, tidy
 from .surface import Surface
 
 MIN_GAP = 6.0  # cm: two parallel beams can not be closer
@@ -105,6 +106,13 @@ def close_bottom(P, T, V, M, ring):
     return P
 
 
+def whole(made):
+    """no gaps: every side of a triangle has a neighbour, except on the middle plane and the floor"""
+    W, T = made[0], made[1]
+    return len(T) > 80 and np.isfinite(W).all() and all(
+        len(u) == 2 or all(W[i][0] == 0 for i in e) or all(W[i][2] == 0 for i in e) for e, u in _edges(T.tolist()).items())
+
+
 def straighten(P, fixed_z=False, reach_y=3.0):
     """nodes that almost share a horizontal or a vertical of the profile get exactly the same one"""
     for ax, reach in (((1, reach_y),) if fixed_z else ((2, 1.0), (1, reach_y))):
@@ -132,7 +140,7 @@ def _normal(P, f):
     return np.cross(P[f[1]] - P[f[0]], P[f[2]] - P[f[0]])
 
 
-def collapse_short(P, T, V, M, gap):
+def collapse_short(P, T, V, M, gap, seam=True):
     """join the two ends of every line shorter than the gap, when the shell stays closed and clean"""
     skip = set()
     while True:
@@ -148,7 +156,7 @@ def collapse_short(P, T, V, M, gap):
             nb = {v for f in T if b in f for v in f}
             seam_a, seam_b = P[a][0] == 0, P[b][0] == 0
             shared = {v for f in T if a in f and b in f for v in f} - {a, b}
-            ok = (na & nb) - {a, b} == shared and not (seam_a and seam_b and len(E[frozenset((a, b))]) == 2)
+            ok = (seam or not (seam_a and seam_b)) and (na & nb) - {a, b} == shared and not (seam_a and seam_b and len(E[frozenset((a, b))]) == 2)
             for keep, drop in (((a, b), (b, a)) if seam_a or not seam_b else ((b, a), (a, b))):
                 if not ok or (P[drop][0] == 0 and P[keep][0] != 0):
                     continue
@@ -225,7 +233,19 @@ def check(d):
     seen = {e for e, u in E.items() if any(d.tris[t][3] >> k & 1 for t, k in u)}
     L = np.array([np.linalg.norm(P[a] - P[b]) for a, b in map(tuple, seen)])
     inner = d.profile[d.contour:]
-    return dict(slanted=sum(a != c and b != e for a, b, c, e in inner), inner=len(inner),
+    net = Net(P, [list(f) for f in T], [t[3] for t in d.tris], d.mats)
+    tips = len({i for f in T for i in f if P[i][0] > 0})
+    # exits of one row: is the tip joined to its neighbours of that row by horizontal lines?
+    level = {i: 0 for f in T for i in f if P[i][0] > 0}
+    for e in seen:
+        a, b = tuple(e)
+        if P[a][2] == P[b][2]:
+            for i in (a, b):
+                if i in level:
+                    level[i] += 1
+    big = max(len(c[0]) for c in d.cells)
+    miss, far = net.missing(), net.missing(wide=np.tan(np.radians(72)))
+    return dict(level=round(float(np.mean([v > 1 for v in level.values()])), 3), sides=big, joined=round(1 - len(miss) / tips, 3), alone=len(far), slanted=sum(a != c and b != e for a, b, c, e in inner), inner=len(inner),
                 loose=sum(not on_a_line((y, z), d.profile[:d.contour], inner) for y, z, x in d.exits), open=sum(1 for e, u in E.items() if len(u) != 2 and not all(P[i][0] == 0 for i in e)),
                 seam=sum(1 for e, u in E.items() if len(u) == 2 and all(P[i][0] == 0 for i in e)),
                 parts=len({r(i) for i in part}), flat=int(sum(np.linalg.norm(_normal(P, f)) < 4 for f in T)),
@@ -251,11 +271,20 @@ def build_draft(V, F, st=None, skin=None, notes=None):
         t = human.template()
         marks = human.landmarks(human.dense(t[0], t[1]), t[0][:, 2].max())
         notes.append("No clear nose was found, so the face features sit at their usual heights.")
+    made = None
     if marks:
+        try:
+            made = face.fit(P, H, marks, rgb if colored else None)
+        except Exception:  # a face that cannot be read is built like a mask
+            made = None
+        if made is None or not whole(made):
+            made = None
+            notes.append("The face could not be read, so it was built like a mask.")
+    if made:
         kind = "human"
-        W, T, vis, mat, pal = human.fit(P, H, marks, rgb if colored else None)
+        W, T, vis, mat, pal, bottom = made
         T, vis, mat = T.tolist(), vis.tolist(), mat.tolist()
-        P2 = W
+        P2 = close_bottom(W, T, vis, mat, bottom)
         straighten(P2, fixed_z=True, reach_y=2.0)
     else:
         kind = "other"
@@ -265,30 +294,41 @@ def build_draft(V, F, st=None, skin=None, notes=None):
         if inside.mean() > 0.08:
             notes.append("This model is not one compact head (legs, open parts or several figures), "
                          "so parts of it are simplified a lot. A model of only the head works best.")
-        sf.calm()
-        g = general.Shell(sf, H, max(st.cell, MIN_GAP + 1), human.front_line(P, H))
-        g.relax()
-        g.level()
+        g = general.Shell(P, H, max(st.cell, MIN_GAP + 1), rgb if colored else None, sf)
         P2, T, vis, mat, bottom = g.result()
         T, vis, mat = T.tolist(), vis.tolist(), mat.tolist()
         P2 = close_bottom(P2, T, vis, mat, bottom)
-        if g.pal is None:
-            one = tuple(int(v) for v in rgb.mean(0)) if rgb is not None and np.ptp(rgb.mean(0)) > 12 else SHELL_RGB
-            pal = [("shell", one)]
+        if g.pal is None or len(g.pal) < 2:
+            plain = rgb.mean(0) if g.pal is None and rgb is not None else g.pal[0] if g.pal is not None else None
+            one = tuple(int(v) for v in plain) if plain is not None and (g.pal is not None or np.ptp(plain) > 12) else SHELL_RGB
+            pal = [("shell", one), ("hollow", tuple(int(0.3 * v) for v in one)), ("eye", (245, 245, 245)), ("mask", (104, 112, 120)), ("plate", (136, 145, 154)), ("shade", (56, 61, 68))]
         else:
             pal = [("color%d" % (k + 1), tuple(int(v) for v in np.clip(c, 0, 255))) for k, c in enumerate(g.pal)]
         P2[:, 1] -= P2[:, 1].min()
         P2[:, 2] -= P2[:, 2].min()
-        straighten(P2, reach_y=1.2)
+        straighten(P2, fixed_z=True, reach_y=1.2)
     outward(P2, T, vis)
-    collapse_short(P2, T, vis, mat, MIN_GAP if kind == "other" else 4.0)
-    cells = lines_and_cells(P2, T, vis, mat, 100 if kind == "human" else 50)
+    if kind == "human" or g.mask is None:  # the plates of a mask have their depth already
+        P2 = relief.carve(P2, T, vis, mat, [n for n, _ in pal], kind)
+    P2[:, 1] -= P2[:, 1].min()
+    P2[:] = np.round(P2)
+    gap = MIN_GAP if kind == "other" else 4.0 * min(1.0, H / 223.0)
+    collapse_short(P2, T, vis, mat, gap)
     used = sorted({i for f in T for i in f})
     new = {o: n for n, o in enumerate(used)}
     P2 = P2[used] + 0.0
     T = [[new[i] for i in f] for f in T]
-    cells = [([new[i] for i in r], m) for r, m in cells]
     edge, inner = Base(P2, T).build()
+    collapse_short(P2, T, vis, mat, gap, seam=False)  # the base may have brought two tips together
+    used = sorted({i for f in T for i in f})
+    new = {o: n for n, o in enumerate(used)}
+    P2, T = P2[used], [[new[i] for i in f] for f in T]
+    fold = 100 if kind == "human" else 38
+    lines_and_cells(P2, T, vis, mat, fold)
+    if kind == "human":
+        tidy(P2, T, vis, mat)
+    legal(P2, T, vis, mat)
+    cells = lines_and_cells(P2, T, vis, mat, fold)
     prof = [tuple(round(float(v), 1) for v in l) for l in edge + inner]
     exits = sorted({(int(p[1]), int(p[2])): int(p[0]) for p in sorted(P2.tolist()) if p[0] > 0}.items())
     d = Draft(raw_section=mid_section(V, F, st.side), pts=P2, tris=[(*f, v) for f, v in zip(T, vis)], mats=mat,

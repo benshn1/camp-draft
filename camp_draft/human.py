@@ -107,7 +107,15 @@ def fit(P, H, marks, rgb=None):
         dst[k] = max(dst[k], dst[k - 1] + 0.6 * (lim[k] - lim[k - 1]))
     dst[4] = H
     W = Q.copy()
-    W[:, 2] = np.interp(Q[:, 2], src, dst)
+    # every row stays one height, and rows are never closer than two beams can be
+    level = np.unique(Q[:, 2])
+    z = np.round(np.interp(level, src, dst))
+    for k in range(1, len(z)):
+        z[k] = max(z[k], z[k - 1] + 6)
+    z[-1] = max(H, z[-1]) if z[-1] - H < 1 else H
+    for k in range(len(z) - 2, 0, -1):
+        z[k] = min(z[k], z[k + 1] - 6)
+    W[:, 2] = np.interp(Q[:, 2], level, z)
     W[:, :2] *= H / h0
     c0 = np.array([0, 0.5 * np.ptp(P[:, 1]) + P[:, 1].min(), 0.5 * H])
     W[:, 1] += c0[1] - (W[:, 1].min() + W[:, 1].max()) / 2
@@ -167,20 +175,25 @@ def colors(W, F, vis, zone, names, model):
             tones.append(extra)
         k = np.argmin([np.linalg.norm(L - lab(t), axis=1) for t in tones], axis=0)
         # single odd cells follow their neighbours
-        nb = [set() for _ in ids]
+        nb = [{} for _ in ids]
         own = {}
         for t, f in enumerate(F):
             for a, b in zip(f, np.roll(f, -1)):
                 e = frozenset((a, b))
                 if e in own and inv[own[e]] != inv[t]:
-                    nb[inv[t]].add(inv[own[e]]); nb[inv[own[e]]].add(inv[t])
+                    L = np.linalg.norm(W[a] - W[b])
+                    for i, j in ((inv[t], inv[own[e]]), (inv[own[e]], inv[t])):
+                        nb[i][j] = nb[i].get(j, 0) + L
                 own[e] = t
         free = np.isin(cz, ["skin", "hair", "beard"])
         for _ in range(2):
             for i in np.where(free)[0]:
-                v = [k[j] for j in nb[i] if free[j]]
-                if v and v.count(k[i]) <= 0.25 * len(v):
-                    k[i] = max(set(v), key=v.count)
+                v = np.zeros(len(tones))
+                for j, L in nb[i].items():
+                    if free[j]:
+                        v[k[j]] += L
+                if v[k[i]] <= 0.46 * v.sum() and v.any():
+                    k[i] = int(v.argmax())
         word = np.array(["skin", "hair", "extra"], object)[k]
         kind = np.where(free[inv], word[inv], z).astype(object)
         lips = cc[cz == "lip"].mean(0)
