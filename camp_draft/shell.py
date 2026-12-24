@@ -11,9 +11,10 @@ import trimesh
 from shapely.geometry import Polygon
 
 from . import face, general, human, relief
-from .base import Base, on_a_line
+from .base import Base, crossing, on_a_line
 from .net import Net, legal, tidy
 from .surface import Surface
+from .thin import Shell as Thin
 
 MIN_GAP = 6.0  # cm: two parallel beams can not be closer
 SHELL_RGB = (226, 150, 96)
@@ -245,7 +246,7 @@ def check(d):
                     level[i] += 1
     big = max(len(c[0]) for c in d.cells)
     miss, far = net.missing(), net.missing(wide=np.tan(np.radians(72)))
-    return dict(level=round(float(np.mean([v > 1 for v in level.values()])), 3), sides=big, joined=round(1 - len(miss) / tips, 3), alone=len(far), slanted=sum(a != c and b != e for a, b, c, e in inner), inner=len(inner),
+    return dict(off=sum(not crossing(y, z, d.profile) for y, z, x in d.exits), level=round(float(np.mean([v > 1 for v in level.values()])), 3), sides=big, joined=round(1 - len(miss) / tips, 3), alone=len(far), slanted=sum(a != c and b != e for a, b, c, e in inner), inner=len(inner),
                 loose=sum(not on_a_line((y, z), d.profile[:d.contour], inner) for y, z, x in d.exits), open=sum(1 for e, u in E.items() if len(u) != 2 and not all(P[i][0] == 0 for i in e)),
                 seam=sum(1 for e, u in E.items() if len(u) == 2 and all(P[i][0] == 0 for i in e)),
                 parts=len({r(i) for i in part}), flat=int(sum(np.linalg.norm(_normal(P, f)) < 4 for f in T)),
@@ -318,7 +319,11 @@ def build_draft(V, F, st=None, skin=None, notes=None):
     new = {o: n for n, o in enumerate(used)}
     P2 = P2[used] + 0.0
     T = [[new[i] for i in f] for f in T]
-    edge, inner = Base(P2, T).build()
+    s = Thin(P2, T, vis, mat, [n for n, _ in pal])
+    s.run()
+    base = Base(s)
+    edge, inner = base.build()
+    T, vis, mat = s.T, s.V, s.M
     collapse_short(P2, T, vis, mat, gap, seam=False)  # the base may have brought two tips together
     used = sorted({i for f in T for i in f})
     new = {o: n for n, o in enumerate(used)}
