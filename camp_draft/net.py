@@ -1,9 +1,6 @@
-"""The net between the tips: the tip of every exit is joined to the tip above it, the tip below it
-and the tips on both sides.
+"""Which tip is above, below and beside every tip, and turning the line between two triangles.
 
-The surface is already there as triangles. A missing line is either a hidden helper line that
-becomes a beam, or a helper line that is turned the other way first. Slanted beams that no tip
-needs go away again, so the cells stay as square as they can be."""
+squares.py decides with it which tips are joined; check() counts the tips that miss a neighbour."""
 import numpy as np
 
 WIDE = np.tan(np.radians(55))  # a line counts as "up" when it leans less than this
@@ -125,51 +122,6 @@ class Net:
         s, u = abs(d @ self.side[i]), abs(d @ self.up[i])
         return min(s, u) / (max(s, u) + 1e-9)
 
-    def gain(self, a, b, need, wide):
-        g = 0
-        for i, j in ((a, b), (b, a)):
-            if i in need:
-                g += len(need[i] & set(self.ways(i, j, wide)))
-        return g
-
-    def connect(self, most=4.0):
-        far = np.tan(np.radians(72))
-        for wide, gap, bold in ((WIDE, most, False), (WIDE, 1.6 * most, False), (far, most, False), (far, 2 * most, True)):
-            while True:
-                need = self.missing(wide=wide)  # at last: a tip that stands a little off is good enough
-                best = (0.0, None)
-                for e in self.E:
-                    if len(self.E[e]) != 2:
-                        continue
-                    a, b = tuple(e)
-                    if e in self.seen:  # a beam its own two tips can do without may be turned
-                        w = self.turned(e, bold)
-                        g = self.gain(w[0], w[1], need, wide) if w and w[6] <= gap else 0
-                        if g:
-                            now = self.missing(self.seen - {e}, wide)
-                            g -= sum(len(now.get(i, set()) - need.get(i, set())) for i in (a, b))
-                            s = g - 0.5 - 0.4 * max(self.lean(w[0], w[1]), self.lean(w[1], w[0])) - 0.08 * w[6]
-                            best = max(best, (s, ("turn", w)), key=lambda t: t[0])
-                        continue
-                    if self.P[a][0] == 0 and self.P[b][0] == 0:
-                        continue
-                    g = self.gain(a, b, need, wide)
-                    if g:
-                        s = g - 0.4 * max(self.lean(a, b), self.lean(b, a))
-                        best = max(best, (s, ("show", e)), key=lambda t: t[0])
-                    w = self.turned(e, bold)
-                    if w and w[6] <= gap:
-                        g = self.gain(w[0], w[1], need, wide)
-                        if g:
-                            s = g - 0.4 * max(self.lean(w[0], w[1]), self.lean(w[1], w[0])) - 0.08 * w[6]
-                            best = max(best, (s, ("turn", w)), key=lambda t: t[0])
-                if best[1] is None:
-                    break
-                if best[1][0] == "show":
-                    self.show(best[1][1])
-                else:
-                    self.turn(best[1][1])
-
     def unfold(self):
         """a tip in the middle of a straight line makes an empty triangle: turn its long side"""
         for t in range(len(self.T)):
@@ -193,89 +145,3 @@ class Net:
                             self.show(frozenset((k, o)))
             self.turn(w)
             self.hide(frozenset(w[:2]))
-
-    def level(self, far=48.0):
-        """neighbouring exits of one row: their tips are joined by one horizontal line"""
-        P = self.P
-        c = (P[:, 1].min() + P[:, 1].max()) / 2
-        turn = np.degrees(np.arctan2(P[:, 0], c - P[:, 1]))
-        used = {int(i) for f in self.T for i in f}
-        for z in np.unique(P[list(used), 2]):
-            row = sorted((i for i in used if P[i][2] == z), key=lambda i: turn[i])
-            for a, b in zip(row, row[1:]):
-                e = frozenset((a, b))
-                if e in self.seen or np.linalg.norm(P[a] - P[b]) > far or (P[a][0] == 0 and P[b][0] == 0):
-                    continue
-                if e in self.E:
-                    self.show(e)
-                    continue
-                for o in list(self.E):
-                    w = self.turned(o, True) if len(self.E[o]) == 2 else None
-                    if w and {w[0], w[1]} == {a, b} and w[6] < 7 and P[list(o)][0][2] != P[list(o)][1][2]:
-                        self.turn(w)
-                        break
-
-    def prune(self, fold=14):
-        """slanted beams that no tip needs: gone, when the cell stays flat enough without them"""
-        c = []
-        for e in self.seen:
-            u = self.E[e]
-            a, b = tuple(e)
-            if len(u) != 2 or self.M[u[0][0]] != self.M[u[1][0]] or self.P[a][0] == 0 and self.P[b][0] == 0:
-                continue
-            n = [np.cross(self.P[f[1]] - self.P[f[0]], self.P[f[2]] - self.P[f[0]]) for f in (self.T[u[0][0]], self.T[u[1][0]])]
-            bend = np.degrees(np.arccos(np.clip(n[0] @ n[1] / (np.linalg.norm(n[0]) * np.linalg.norm(n[1]) + 1e-9), -1, 1)))
-            l = min(self.lean(a, b), self.lean(b, a))
-            if l > 0.35 and bend < fold:
-                c.append((l, e))
-        for _, e in sorted(c, key=lambda t: -t[0]):
-            a, b = tuple(e)
-            had = self.missing()
-            rest = self.seen - {e}
-            now = self.missing(rest)
-            deg = min(sum(1 for x in rest if i in x) for i in (a, b))
-            if deg >= 3 and all(now.get(i, set()) <= had.get(i, set()) for i in (a, b)):
-                self.hide(e)
-
-
-def tidy(P, T, V, M):
-    n = Net(P, T, V, M)
-    n.unfold()
-    n.level()
-    n.prune()
-    n.connect()
-    n.level()
-    n.prune()
-    return n
-
-
-def legal(P, T, V, M):
-    """a cell has three or four sides: anything bigger gets a beam across, as straight as possible"""
-    n = Net(P, T, V, M)
-    while True:
-        group = list(range(len(T)))
-
-        def root(i):
-            while group[i] != i:
-                i = group[i]
-            return i
-        for e, u in n.E.items():
-            if e not in n.seen and len(u) == 2:
-                group[root(u[0][0])] = root(u[1][0])
-        cells = {}
-        for t in range(len(T)):
-            cells.setdefault(root(t), []).append(t)
-        done = True
-        for ts in cells.values():
-            if len(ts) < 3:  # one or two triangles: three or four sides
-                continue
-            c = []
-            for e, u in n.E.items():
-                if e not in n.seen and len(u) == 2 and u[0][0] in ts:
-                    a, b = tuple(e)
-                    c.append((min(n.lean(a, b), n.lean(b, a)), e))
-            if c:
-                n.show(min(c, key=lambda q: q[0])[1])
-                done = False
-        if done:
-            return

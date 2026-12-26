@@ -72,6 +72,7 @@ class Shell:
         self.net = Net(P, self.T, self.V, self.M)
         self.floor = P[:, 2].min()
         self.first = P[np.array(self.T)].astype(float)  # the shell as it was
+        self.first_mat = list(M)
         self.sample()
 
     def sample(self):
@@ -102,6 +103,17 @@ class Shell:
                 w.append(DETAIL if self.M[t] in fine else LINE if border and p[1] < y0 + .3 * (y1 - y0) else FACE if face else 1.0)
         self.q, self.w, self.c, self.on = np.array(q), np.array(w), np.array(c), np.array(on)
         self.fine = fine
+
+    def take(self, T, V, M):
+        """the same tips, joined in another way"""
+        self.T, self.V, self.M = T, V, M
+        self.net = Net(self.P, T, V, M)
+        F, M = np.array(T), np.array(M)
+        for m in np.unique(self.c):
+            t, q = np.where(M == m)[0], np.where(self.c == m)[0]
+            if len(t):
+                a = self.P[F[t]].astype(float)
+                self.on[q] = t[to_triangles(self.q[q], a[:, 0], a[:, 1], a[:, 2]).argmin(1)]
 
     def detail(self, i):
         """is this the tip of an eye, a brow, the mouth?"""

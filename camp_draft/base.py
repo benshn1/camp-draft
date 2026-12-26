@@ -331,9 +331,9 @@ class Base:
                     can[i].pop(y, None)
         # 3: the rest: the cheapest of another crossing, a small upright of its own, or nothing at all
         most = self.most
-        for step in range(7):
+        for step in range(9):
             bold = (step > 2) + (step > 5)  # at last: where no crossing can be, there is no exit either
-            for i in sorted(todo, key=lambda i: -P[i][1]):
+            for i in sorted(todo, key=lambda i: (not self.s.detail(i), -P[i][1])):  # eyes, brows and lips choose first
                 if i not in self.live():
                     todo.discard(i)
                     continue
@@ -359,17 +359,19 @@ class Base:
         P, k, eps = self.P, self.k, .6
         y0, z0, c = P[i][1], P[i][2], []
         alive = {P[j][2] for j in self.live()}
-        other = 2 * self.most if self.s.detail(i) else .3 * k  # the price of another row: an eye keeps its height
+        edge = y0 < self.s.front and len({self.s.M[t] for t in self.s.around(i)}) > 1
+        # the price of another row: an eye or the edge of a hat keeps its height, the rest of the face nearly so
+        other = 2 * self.most if edge or self.s.detail(i) else .8 * self.most if y0 < self.s.front else .3 * k
         for z in self.rows:
             if abs(z - z0) <= FAR_ROW * k and z in alive and (z == self.low) == (z0 == self.low):
                 for u, lo, hi in up:
-                    if abs(u - y0) <= 26 * k and lo - eps <= z <= hi + eps and any(a - eps <= u <= b + eps for a, b in self.rows[z]):
+                    if abs(u - y0) <= (60 if bold == 2 else 26) * k and lo - eps <= z <= hi + eps and any(a - eps <= u <= b + eps for a, b in self.rows[z]):
                         e = self.s.shift(i, u, z, bold)
                         if e:
                             c.append((e[0] + (0 if z == z0 else other), "go", u, z))
         r = [q[0] for j in {j for f in self.s.T if i in f for j in f} - {i} for q in [self.s.without(i, j, bold)] if q]
         if r:
-            c.append((min(r), "drop", 0, 0))
+            c.append((min(r) + (2 * self.most if self.s.detail(i) else 0), "drop", 0, 0))
         return c
 
     def trim(self, up, n_tall):

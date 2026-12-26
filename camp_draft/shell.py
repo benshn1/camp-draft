@@ -12,7 +12,8 @@ from shapely.geometry import Polygon
 
 from . import face, general, human, relief
 from .base import Base, crossing, on_a_line
-from .net import Net, legal, tidy
+from .net import Net
+from .squares import Squares
 from .surface import Surface
 from .thin import Shell as Thin
 
@@ -321,6 +322,11 @@ def build_draft(V, F, st=None, skin=None, notes=None):
     T = [[new[i] for i in f] for f in T]
     s = Thin(P2, T, vis, mat, [n for n, _ in pal])
     s.run()
+    Net(P2, s.T, s.V, s.M).unfold()
+    q = Squares(s, P2, s.T, s.M, 500)  # squares first, so the tips that belong together stand above each other
+    q.run()
+    q.line_up()
+    s.take(*q.result())
     base = Base(s)
     edge, inner = base.build()
     T, vis, mat = s.T, s.V, s.M
@@ -328,12 +334,9 @@ def build_draft(V, F, st=None, skin=None, notes=None):
     used = sorted({i for f in T for i in f})
     new = {o: n for n, o in enumerate(used)}
     P2, T = P2[used], [[new[i] for i in f] for f in T]
-    fold = 100 if kind == "human" else 38
-    lines_and_cells(P2, T, vis, mat, fold)
-    if kind == "human":
-        tidy(P2, T, vis, mat)
-    legal(P2, T, vis, mat)
-    cells = lines_and_cells(P2, T, vis, mat, fold)
+    Net(P2, T, vis, mat).unfold()
+    T, vis, mat = Squares(s, P2, T, mat).run()  # every exit has its place: now which tips are joined
+    cells = lines_and_cells(P2, T, vis, mat, 180)
     prof = [tuple(round(float(v), 1) for v in l) for l in edge + inner]
     exits = sorted({(int(p[1]), int(p[2])): int(p[0]) for p in sorted(P2.tolist()) if p[0] > 0}.items())
     d = Draft(raw_section=mid_section(V, F, st.side), pts=P2, tris=[(*f, v) for f, v in zip(T, vis)], mats=mat,
